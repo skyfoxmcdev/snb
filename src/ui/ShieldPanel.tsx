@@ -257,7 +257,7 @@ export function ShieldPanel({ lang, t, onClose }: ShieldPanelProps) {
             </>
           )}
 
-          <p className="library-hint">{t("guardDisclosure")}</p>
+
         </div>
       </section>
     </div>
