@@ -59,6 +59,7 @@ It must never publish, log or return the origin IP. Keep origin credentials off 
 | `buttons` | array | Up to 6 custom external buttons. |
 | `links` | object | Optional `discord` and `website` HTTPS URLs. |
 | `automodpack` | object | Optional newer AutoModpack JAR (see below). |
+| `anticheat` | object | Optional Shield policy and extra rules (see below). |
 | `maintenance.active` | boolean | Launcher maintenance notice. |
 | `maintenance.message` | localized | Maintenance text. |
 
@@ -80,6 +81,39 @@ Publishes an AutoModpack JAR that supersedes the build bundled in the launcher:
 ```
 
 The launcher hashes the installed JAR at startup; if it differs it downloads this URL, verifies size/SHA-256 and the NeoForge mod manifest, then removes older AutoModpack JARs. A failed download falls back to the bundled JAR. Entries with a non-HTTPS URL, a malformed hash or an unsafe file name are ignored entirely.
+
+### anticheat
+
+Policy and extra rules for the client integrity guard. Every field is optional; an absent object keeps the built-in signatures and the default `block` policy at `high` severity.
+
+```json
+"anticheat": {
+  "rulesVersion": "2026.11",
+  "enforcement": "block",
+  "blockSeverity": "high",
+  "strict": false,
+  "scanResourcepacks": true,
+  "scanShaders": true,
+  "bannedModIds": ["example-cheat"],
+  "bannedNames": ["examplecheat"],
+  "bannedHashes": ["<64 hex characters>"],
+  "trustedModIds": ["known-good-mod"],
+  "trustedHashes": ["<64 hex characters>"]
+}
+```
+
+| Field | Notes |
+| --- | --- |
+| `enforcement` | `monitor` (record only), `block` (refuse the launch), `quarantine` (move flagged files to `.snb/quarantine` and rescan). Default `block`. |
+| `blockSeverity` | `low`, `medium`, `high` or `critical`. Default `high`. |
+| `strict` | Also report mods the launcher did not install (medium severity). Default `false`. |
+| `scanResourcepacks` / `scanShaders` | Enable pack analysis. Default `true`. |
+| `bannedModIds` | Extra NeoForge/Fabric mod ids (lowercase). |
+| `bannedNames` | Extra file-name tokens, matched as whole tokens (`freecam`, not `flywheel`). |
+| `bannedHashes` | SHA-256 digests of banned files. |
+| `trustedModIds` / `trustedHashes` | Allowlist that suppresses a finding for a legitimate mod. |
+
+Invalid values (non-HTTPS is not applicable here; tokens with separators, malformed hashes, unknown enforcement values) are dropped during validation. The launcher caches the last valid file.
 
 ## appearance.json
 

@@ -1,3 +1,4 @@
+pub mod anticheat;
 pub mod automodpack;
 pub mod backups;
 pub mod catalog;
@@ -23,8 +24,8 @@ pub mod util;
 mod test_support;
 
 pub use config::{
-    Appearance, LauncherInfo, LightThemeColors, LocalizedText, NewsFeed, RuntimeConfig, ServerConfig,
-    ServerEndpoint, ThemeColors,
+    Appearance, GuardRemoteRules, LauncherInfo, LightThemeColors, LocalizedText, NewsFeed,
+    RuntimeConfig, ServerConfig, ServerEndpoint, ThemeColors,
 };
 pub use error::{AppError, AppResult, UserError};
 pub use automodpack::AutomodpackStatus;

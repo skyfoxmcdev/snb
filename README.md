@@ -11,7 +11,8 @@ Official desktop launcher for the **Sky & Beyond** Minecraft server. It installs
 - Custom AutoModpack 1.21.1 build bundled inside the launcher and protected. A newer JAR can be published in the remote configuration and is downloaded, verified and installed automatically; older AutoModpack copies are replaced. Server modpack synchronisation is left entirely to AutoModpack.
 - French and English, dark and light themes, local preferences.
 - Mods, shaders and resource packs with add/remove/disable; AutoModpack files cannot be disabled or removed.
-- In-launcher **Discover** panel: search and install mods, shaders and resource packs from **Modrinth**, and from **CurseForge** when an API key is configured, without leaving the launcher. Every download is restricted to the provider's CDN and verified (size and SHA-1) before installation.
+- In-launcher **Discover** panel: search and install mods, shaders and resource packs from **Modrinth** without leaving the launcher. Every download is restricted to Modrinth's CDN and verified (size and SHA-1) before installation.
+- **Shield**: a local integrity guard that scans the instance before every launch and while the game runs. It recognises known cheat clients/mods (Freecam, X-Ray, Wurst, Meteor, Baritone, Kill Aura…), inspects JAR contents and nested JARs, detects X-Ray resource packs by their transparent base textures, verifies files against the launcher's install ledger, checks launch arguments, and can block or quarantine. Owner-published rules and a trusted allowlist update it without a new release.
 - Verified zip backups of all worlds, configurable retention, restore with confirmation and a safety snapshot.
 - Local diagnostic archive, redacted; nothing is uploaded.
 - Mandatory transactional launcher updates with checksum/signature verification, rollback helper and health check.
@@ -21,7 +22,8 @@ Official desktop launcher for the **Sky & Beyond** Minecraft server. It installs
 - No telemetry, analytics, tracking or automatic uploads.
 - Only the public **Playit** endpoint is used. The origin server IP is rejected in remote configuration, logs, diagnostics and user-facing errors.
 - All remote configuration URLs require HTTPS. Downloads use size + SHA-1/SHA-256 checks; update installers can additionally use Ed25519 signatures.
-- Catalogue downloads accept only `*.modrinth.com` and `*.forgecdn.net` HTTPS URLs. The optional CurseForge key is only sent to `api.curseforge.com` and never reaches the webview.
+- Catalogue downloads accept only `*.modrinth.com` HTTPS URLs.
+- The Shield only reads the launcher's own instance directory and never uploads anything. It is an advisory gate for a cooperative modpack: a patched client can bypass it, so server-side anti-cheat remains required.
 - No Microsoft credentials, GitHub write token or server credential is embedded. Offline profiles are explicitly documented as offline-only.
 
 ## Branding (developer)
@@ -68,7 +70,7 @@ See **docs/OWNER-GUIDE.md** for non-developer instructions.
 
 At the time of delivery, the following commands were executed successfully:
 
-- `cargo test -p snb-core -p snb-updater` — **106 tests passed** (104 core tests including catalogue parsing, update-manifest and starter-JSON validation, plus 2 updater-helper tests), 0 failed.
+- `cargo test -p snb-core -p snb-updater` — **117 tests passed** (115 core tests including the 13 Shield detection/quarantine tests, catalogue parsing, update-manifest and starter-JSON validation, plus 2 updater-helper tests), 0 failed.
 - `npm run build` — TypeScript and Vite production build succeeded.
 - `npm run sidecar` — release helper built and installed as a target-triple sidecar.
 - `cargo check --workspace` — succeeded.

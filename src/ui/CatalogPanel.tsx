@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { IconClose } from "./Icons";
-import type { CatalogHit, CatalogInstall, CatalogProviders, Lang } from "../types";
+import type { CatalogHit, CatalogInstall, Lang } from "../types";
 
 const KINDS = [
   { id: "mod", label: "mods" },
@@ -10,12 +10,10 @@ const KINDS = [
 ] as const;
 
 type CatalogKind = (typeof KINDS)[number]["id"];
-type CatalogSource = "modrinth" | "curseforge";
 
 interface CatalogPanelProps {
   lang: Lang;
   t: (key: string) => string;
-  providers: CatalogProviders;
   onClose: () => void;
   onInstalled: (kind: string) => void;
 }
@@ -34,13 +32,12 @@ function compact(value: number, lang: Lang) {
 }
 
 /**
- * In-launcher catalogue for Modrinth and CurseForge. Installation goes through
- * the Rust commands, which re-resolve the newest file for this instance's
+ * In-launcher catalogue backed by Modrinth. Installation goes through the Rust
+ * commands, which re-resolve the newest file for this instance's
  * Minecraft/NeoForge version, verify it and write it into the right folder.
  */
-export function CatalogPanel({ lang, t, providers, onClose, onInstalled }: CatalogPanelProps) {
+export function CatalogPanel({ lang, t, onClose, onInstalled }: CatalogPanelProps) {
   const [kind, setKind] = useState<CatalogKind>("mod");
-  const [source, setSource] = useState<CatalogSource>("modrinth");
   const [query, setQuery] = useState("");
   const [hits, setHits] = useState<CatalogHit[]>([]);
   const [loading, setLoading] = useState(false);
@@ -49,13 +46,12 @@ export function CatalogPanel({ lang, t, providers, onClose, onInstalled }: Catal
   const [installed, setInstalled] = useState<Record<string, string>>({});
   const ticket = useRef(0);
 
-  const run = async (nextSource: CatalogSource, nextKind: CatalogKind, nextQuery: string) => {
+  const run = async (nextKind: CatalogKind, nextQuery: string) => {
     const current = ++ticket.current;
     setLoading(true);
     setError(null);
     try {
       const found = await invoke<CatalogHit[]>("search_catalog", {
-        source: nextSource,
         kind: nextKind,
         query: nextQuery,
         offset: 0,
@@ -71,17 +67,16 @@ export function CatalogPanel({ lang, t, providers, onClose, onInstalled }: Catal
   };
 
   useEffect(() => {
-    void run(source, kind, "");
-    // A new source or kind always starts from the provider's popular list.
-  }, [source, kind]);
+    void run(kind, "");
+    // A new kind always starts from Modrinth's popular list.
+  }, [kind]);
 
   const install = async (hit: CatalogHit) => {
-    const key = `${hit.source}-${hit.projectId}`;
+    const key = hit.projectId;
     setInstalling(key);
     setError(null);
     try {
       const result = await invoke<CatalogInstall>("install_catalog_item", {
-        source: hit.source,
         kind: hit.kind,
         projectId: hit.projectId,
       });
@@ -94,11 +89,7 @@ export function CatalogPanel({ lang, t, providers, onClose, onInstalled }: Catal
     }
   };
 
-  const friendly = (code: string) => {
-    if (code === "catalog_source_unavailable") return t("catalogSourceUnavailable");
-    if (code === "catalog_download_unavailable") return t("catalogUnavailable");
-    return code;
-  };
+  const friendly = (code: string) => code;
 
   return (
     <div className="library-layer" role="dialog" aria-modal="true" aria-label={t("discover")}>
@@ -106,7 +97,7 @@ export function CatalogPanel({ lang, t, providers, onClose, onInstalled }: Catal
       <section className="library-panel">
         <header className="library-head">
           <div>
-            <p className="menu-eyebrow">Modrinth · CurseForge</p>
+            <p className="menu-eyebrow">Modrinth</p>
             <h2>{t("discover")}</h2>
           </div>
           <button type="button" className="ghost-button" onClick={onClose} aria-label={t("close")}>
@@ -127,31 +118,11 @@ export function CatalogPanel({ lang, t, providers, onClose, onInstalled }: Catal
           ))}
         </div>
 
-        <div className="catalog-sources">
-          <button
-            type="button"
-            className={`tab${source === "modrinth" ? " tab--active" : ""}`}
-            onClick={() => setSource("modrinth")}
-          >
-            Modrinth
-          </button>
-          <button
-            type="button"
-            className={`tab${source === "curseforge" ? " tab--active" : ""}`}
-            disabled={!providers.curseforge}
-            title={providers.curseforge ? undefined : t("catalogSourceUnavailable")}
-            onClick={() => setSource("curseforge")}
-          >
-            CurseForge
-          </button>
-          {!providers.curseforge && <span className="catalog-note">{t("catalogSourceUnavailable")}</span>}
-        </div>
-
         <form
           className="catalog-search"
           onSubmit={(event) => {
             event.preventDefault();
-            void run(source, kind, query);
+            void run(kind, query);
           }}
         >
           <input
@@ -173,7 +144,7 @@ export function CatalogPanel({ lang, t, providers, onClose, onInstalled }: Catal
         <div className="library-list">
           {!loading && hits.length === 0 && !error && <p className="library-empty">{t("catalogNoResults")}</p>}
           {hits.map((hit) => {
-            const key = `${hit.source}-${hit.projectId}`;
+            const key = hit.projectId;
             return (
               <div className="library-row" key={key}>
                 <div className="row-identity">

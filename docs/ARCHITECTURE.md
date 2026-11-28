@@ -17,6 +17,7 @@
 | Worlds and backups | `<instance>/saves`, `<instance>/snb-backups` |
 | Minecraft/NeoForge libraries/assets | `<instance>/versions`, `libraries`, `assets` |
 | Launcher-managed marker/cache | `<instance>/.snb` |
+| Guard reports/history, install ledger, quarantine | `<instance>/.snb/guard`, `.snb/mod-ledger.json`, `.snb/quarantine` |
 
 The vanilla `.minecraft` directory is explicitly rejected as an instance directory during settings validation.
 
@@ -33,7 +34,8 @@ A single installation orchestrator runs ten idempotent steps: prepare, Java, Min
 - `minecraft`: Mojang manifest/version model, inheritance merge, rules, libraries, assets, completion marker.
 - `neoforge`: checksum-verified official installer and generated profile validation.
 - `automodpack`: bundled custom JAR installation, SHA-256 build identification, replacement of stale AutoModpack copies (enabled or disabled), optional verified download of a published JAR, protection, without touching AutoModpack config/packs.
-- `catalog`: in-launcher Modrinth (public API) and CurseForge (API key) search, resolution of the newest file matching the instance's Minecraft/NeoForge version, provider-CDN only downloads, size/SHA-1 verification and install into `mods`, `shaderpacks` or `resourcepacks`.
+- `catalog`: in-launcher Modrinth search, resolution of the newest file matching the instance's Minecraft/NeoForge version, Modrinth-CDN only downloads, size/SHA-1 verification and install into `mods`, `shaderpacks` or `resourcepacks`.
+- `anticheat`: client integrity guard. Curated cheat signatures (name tokens, mod ids, class packages), SHA-256 bans, nested-JAR inspection, resource-pack PNG alpha analysis, launch-argument checks, install ledger, severity policy (monitor/block/quarantine), report history, quarantine and restore, plus a mods-folder watcher while the game runs. It only reads the instance directory and never uploads.
 - `launch`: placeholder resolution, classpath, offline profile, argument construction, process spawning.
 - `backups`: validated zip snapshots, retention, staging and transactional restore.
 - `diagnostics`: local redacted zip export.
@@ -47,7 +49,8 @@ The launcher creates an offline UUID (MD5-based Java name UUID), no Microsoft to
 ## Security model
 
 - HTTPS-only remote URLs; loopback HTTP allowed only for local tests/debug.
-- Catalogue downloads are restricted to `*.modrinth.com` and `*.forgecdn.net` and every file is size/checksum-verified before it is moved into the instance; the CurseForge key is only ever sent to `api.curseforge.com`.
+- Catalogue downloads are restricted to `*.modrinth.com` and every file is size/checksum-verified before it is moved into the instance.
+- The guard is scoped to the dedicated instance and to launch arguments. It performs no process, screen or network inspection and never uploads a report; a patched client can bypass it, so it is explicitly not a replacement for server-side anti-cheat.
 - Endpoint cannot be a literal IP, localhost or an internal suffix; remote JSON is scanned for IP literals before acceptance.
 - All remote text is length-limited and sanitised; URLs are validated; no remote command execution.
 - Path traversal protections on downloads, jars, archives, backups, assets and diagnostics.
@@ -57,7 +60,7 @@ The launcher creates an offline UUID (MD5-based Java name UUID), no Microsoft to
 
 ## Process lifecycle
 
-Play verifies installation and Java, refreshes `servers.dat`, optionally creates a due automatic world backup, spawns Java with redirected logs, minimises the launcher, and starts a waiter thread. When Minecraft exits, the launcher restores and focuses itself and emits `game-exited`. A shared atomic flag prevents duplicate game/install/update activity.
+Play verifies installation and Java, runs the integrity guard (blocking or auto-quarantining before Java starts), refreshes `servers.dat`, optionally creates a due automatic world backup, spawns Java with redirected logs, minimises the launcher, and starts a waiter thread plus a mods-folder watcher. When Minecraft exits, the launcher restores and focuses itself and emits `game-exited`. A shared atomic flag prevents duplicate game/install/update activity.
 
 ## Constraints
 

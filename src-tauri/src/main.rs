@@ -8,6 +8,10 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde::Serialize;
+use snb_core::anticheat::{
+    self, Finding, GuardHistoryEntry, GuardPolicy, GuardPolicyView, GuardReport, QuarantineEntry,
+    Severity,
+};
 use snb_core::automodpack::ensure_automodpack;
 use snb_core::backups::{create_backup, list_backups, restore_backup};
 use snb_core::catalog::{self, CatalogHit};
@@ -24,7 +28,7 @@ use snb_core::remote::{RemoteLoader, RemoteSnapshot};
 use snb_core::server::{ping, update_server_entry, ServerStatus};
 use snb_core::settings::Settings;
 use snb_core::updater::{check as check_update, download_update, write_health_marker, UpdateCheck};
-use snb_core::util::{format_compact_utc, now_ms, write_json_atomic};
+use snb_core::util::{format_compact_utc, now_ms, sha256_file, write_json_atomic};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 /// The custom AutoModpack build is compiled into the launcher, so every player
@@ -69,15 +73,16 @@ struct BootstrapPayload {
     game_running: bool,
     paths: PathsSummary,
     update: UpdateCheck,
-    catalog: CatalogProviders,
     update_run_id: Option<String>,
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct CatalogProviders {
-    modrinth: bool,
-    curseforge: bool,
+struct GuardPayload {
+    report: GuardReport,
+    policy: GuardPolicyView,
+    quarantine: Vec<QuarantineEntry>,
+    history: Vec<GuardHistoryEntry>,
 }
 
 #[derive(Serialize)]
@@ -137,6 +142,31 @@ fn save_settings_file(state: &AppState, settings: &Settings) -> Result<(), UserE
 
 fn game_paths(state: &AppState, settings: &Settings) -> GamePaths {
     GamePaths::new(&settings.effective_game_dir(), &state.runtime)
+}
+
+/// Guard rules published by the owner in `config/launcher.json`.
+fn guard_rules(state: &AppState) -> Option<snb_core::GuardRemoteRules> {
+    state
+        .remote
+        .lock()
+        .ok()
+        .map(|remote| remote.launcher.anticheat.clone())
+}
+
+fn run_guard(
+    paths: &GamePaths,
+    remote: Option<&snb_core::GuardRemoteRules>,
+    settings: &Settings,
+) -> GuardPayload {
+    let report = anticheat::scan(paths, remote, &settings.jvm_args, &settings.game_args);
+    let _ = anticheat::write_report(paths, &report);
+    let policy = GuardPolicy::from_remote(remote);
+    GuardPayload {
+        report,
+        policy: policy.view(),
+        quarantine: anticheat::list_quarantine(paths),
+        history: anticheat::read_history(paths),
+    }
 }
 
 fn endpoint(state: &AppState) -> Option<snb_core::ServerEndpoint> {
@@ -219,10 +249,6 @@ async fn bootstrap(state: State<'_, AppState>) -> Result<BootstrapPayload, UserE
             mods_dir: paths.mods.to_string_lossy().to_string(),
         },
         update,
-        catalog: CatalogProviders {
-            modrinth: true,
-            curseforge: runtime.curseforge.key().is_some(),
-        },
         update_run_id: state.update_run_id.clone(),
     })
 }
@@ -380,6 +406,65 @@ async fn launch_game(app: AppHandle, state: State<'_, AppState>) -> Result<(), U
     if let Some(endpoint) = &endpoint {
         update_server_entry(&paths.root, &runtime.server_entry_name, endpoint, &logger).map_err(user)?;
     }
+    // Integrity gate: scan the instance, then either block the launch or (in
+    // quarantine mode) remove the flagged files and continue if the rescan is
+    // clean. Monitor mode only records the report.
+    let guard_remote = guard_rules(&state);
+    let mut guard_report = {
+        let scan_paths = paths.clone();
+        let rules = guard_remote.clone();
+        let jvm_args = settings.jvm_args.clone();
+        let game_args = settings.game_args.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            anticheat::scan(&scan_paths, rules.as_ref(), &jvm_args, &game_args)
+        })
+        .await
+        .map_err(|error| UserError::with_detail("guard_failed", error.to_string()))?
+    };
+    let _ = anticheat::write_report(&paths, &guard_report);
+    if guard_report.blocking {
+        if guard_report.enforcement == "quarantine" {
+            let moved = anticheat::quarantine_findings(&paths, &guard_report);
+            if !moved.is_empty() {
+                logger.info(
+                    "guard",
+                    format!("Quarantined {} flagged file(s) before launch", moved.len()),
+                );
+                guard_report = {
+                    let scan_paths = paths.clone();
+                    let rules = guard_remote.clone();
+                    let jvm_args = settings.jvm_args.clone();
+                    let game_args = settings.game_args.clone();
+                    tauri::async_runtime::spawn_blocking(move || {
+                        anticheat::scan(&scan_paths, rules.as_ref(), &jvm_args, &game_args)
+                    })
+                    .await
+                    .map_err(|error| UserError::with_detail("guard_failed", error.to_string()))?
+                };
+                let _ = anticheat::write_report(&paths, &guard_report);
+            }
+        }
+        if guard_report.blocking {
+            let blocked: Vec<String> = guard_report
+                .findings
+                .iter()
+                .filter(|finding| finding.severity >= guard_report.block_severity)
+                .map(|finding| finding.target.clone())
+                .take(6)
+                .collect();
+            logger.warn("guard", format!("Launch blocked: {}", blocked.join(", ")));
+            return Err(UserError::with_detail("anticheat_blocked", blocked.join(", ")));
+        }
+        logger.info("guard", "Flagged files were quarantined; launch allowed");
+    } else if !guard_report.findings.is_empty() {
+        logger.warn(
+            "guard",
+            format!(
+                "{} advisory integrity finding(s)",
+                guard_report.findings.len()
+            ),
+        );
+    }
     if settings.backup_is_due(now_ms()) {
         match create_backup(&paths, "auto", false, settings.backup_retention, &logger) {
             Ok(_) => {
@@ -400,6 +485,47 @@ async fn launch_game(app: AppHandle, state: State<'_, AppState>) -> Result<(), U
         let _ = window.minimize();
     }
     let _ = app.emit("game-started", &plan);
+    // Keep watching the mods folders while the game runs: a cheat dropped in
+    // after the launch scan raises an alert in the launcher and a log entry.
+    {
+        let watch_paths = paths.clone();
+        let watch_rules = guard_remote.clone();
+        let watch_running = state.game_running.clone();
+        let watch_handle = app.clone();
+        let watch_logger = logger.clone();
+        std::thread::spawn(move || {
+            let mut signature = anticheat::mods_signature(&watch_paths);
+            let mut alerted: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+            while watch_running.load(Ordering::Relaxed) {
+                std::thread::sleep(Duration::from_secs(8));
+                if !watch_running.load(Ordering::Relaxed) {
+                    break;
+                }
+                let next = anticheat::mods_signature(&watch_paths);
+                if next == signature {
+                    continue;
+                }
+                signature = next;
+                let report = anticheat::scan(&watch_paths, watch_rules.as_ref(), "", "");
+                let _ = anticheat::write_report(&watch_paths, &report);
+                let fresh: Vec<Finding> = report
+                    .findings
+                    .iter()
+                    .filter(|finding| finding.severity >= Severity::High)
+                    .filter(|finding| alerted.insert(format!("{}|{}", finding.code, finding.target)))
+                    .cloned()
+                    .collect();
+                if !fresh.is_empty() {
+                    let names: Vec<String> = fresh.iter().map(|finding| finding.target.clone()).collect();
+                    watch_logger.warn(
+                        "guard",
+                        format!("Suspicious change while playing: {}", names.join(", ")),
+                    );
+                    let _ = watch_handle.emit("anticheat-alert", &fresh);
+                }
+            }
+        });
+    }
     let running = state.game_running.clone();
     let handle = app.clone();
     std::thread::spawn(move || {
@@ -632,29 +758,107 @@ fn add_jar(source: &Path, destination: &Path) -> Result<(), UserError> {
     Ok(())
 }
 
-/// Search Modrinth or CurseForge for this instance's Minecraft version and
-/// NeoForge loader. Results are read-only; nothing is written until the player
-/// installs one.
+/// Scan the instance for known cheat mods, tampered files, X-Ray packs and
+/// unsafe launch arguments. Never writes to the instance except the report.
+#[tauri::command]
+async fn anticheat_scan(state: State<'_, AppState>) -> Result<GuardPayload, UserError> {
+    let settings = current_settings(&state);
+    let paths = game_paths(&state, &settings);
+    let remote = guard_rules(&state);
+    tauri::async_runtime::spawn_blocking(move || run_guard(&paths, remote.as_ref(), &settings))
+        .await
+        .map_err(|error| UserError::with_detail("guard_failed", error.to_string()))
+}
+
+/// Move every blocking file to the launcher's quarantine, then rescan.
+#[tauri::command]
+async fn anticheat_quarantine(state: State<'_, AppState>) -> Result<GuardPayload, UserError> {
+    if state.game_running.load(Ordering::Relaxed) {
+        return Err(UserError::new("game_running"));
+    }
+    let settings = current_settings(&state);
+    let paths = game_paths(&state, &settings);
+    let remote = guard_rules(&state);
+    let logger = state.logger.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let report = anticheat::scan(&paths, remote.as_ref(), &settings.jvm_args, &settings.game_args);
+        let moved = anticheat::quarantine_findings(&paths, &report);
+        logger.info(
+            "guard",
+            format!("Quarantined {} flagged file(s)", moved.len()),
+        );
+        run_guard(&paths, remote.as_ref(), &settings)
+    })
+    .await
+    .map_err(|error| UserError::with_detail("guard_failed", error.to_string()))
+}
+
+#[tauri::command]
+async fn anticheat_restore(
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<GuardPayload, UserError> {
+    if state.game_running.load(Ordering::Relaxed) {
+        return Err(UserError::new("game_running"));
+    }
+    let settings = current_settings(&state);
+    let paths = game_paths(&state, &settings);
+    let remote = guard_rules(&state);
+    tauri::async_runtime::spawn_blocking(move || {
+        anticheat::restore_quarantine(&paths, &id).map_err(user)?;
+        Ok::<GuardPayload, UserError>(run_guard(&paths, remote.as_ref(), &settings))
+    })
+    .await
+    .map_err(|error| UserError::with_detail("guard_failed", error.to_string()))?
+}
+
+/// Export the current report for server staff. Nothing is uploaded.
+#[tauri::command]
+async fn anticheat_export(state: State<'_, AppState>) -> Result<Option<String>, UserError> {
+    let settings = current_settings(&state);
+    let paths = game_paths(&state, &settings);
+    let remote = guard_rules(&state);
+    tauri::async_runtime::spawn_blocking(move || {
+        let report = anticheat::scan(&paths, remote.as_ref(), &settings.jvm_args, &settings.game_args);
+        let _ = anticheat::write_report(&paths, &report);
+        let default_name = format!(
+            "sky-and-beyond-guard-{}.json",
+            format_compact_utc(now_ms())
+        );
+        let Some(output) = rfd::FileDialog::new()
+            .set_file_name(&default_name)
+            .add_filter("JSON", &["json"])
+            .save_file()
+        else {
+            return Ok(None);
+        };
+        let bytes = serde_json::to_vec_pretty(&report)
+            .map_err(|error| UserError::with_detail("guard_failed", error.to_string()))?;
+        fs::write(&output, bytes).map_err(io_error)?;
+        Ok(Some(output.to_string_lossy().to_string()))
+    })
+    .await
+    .map_err(|error| UserError::with_detail("guard_failed", error.to_string()))?
+}
+
+/// Search Modrinth for this instance's Minecraft version and NeoForge loader.
+/// Results are read-only; nothing is written until the player installs one.
 #[tauri::command]
 async fn search_catalog(
     state: State<'_, AppState>,
-    source: String,
     kind: String,
     query: String,
     offset: u32,
 ) -> Result<Vec<CatalogHit>, UserError> {
     let runtime = state.runtime.clone();
-    let api_key = runtime.curseforge.key().map(str::to_string);
     tauri::async_runtime::spawn_blocking(move || {
         let downloader = Downloader::new().map_err(user)?;
         catalog::search(
             &downloader,
-            &source,
             &kind,
             &query,
             offset.min(5_000),
             &runtime.minecraft.version,
-            api_key.as_deref(),
         )
         .map_err(user)
     })
@@ -667,7 +871,6 @@ async fn search_catalog(
 #[tauri::command]
 async fn install_catalog_item(
     state: State<'_, AppState>,
-    source: String,
     kind: String,
     project_id: String,
 ) -> Result<CatalogInstall, UserError> {
@@ -684,33 +887,32 @@ async fn install_catalog_item(
     };
     let runtime = state.runtime.clone();
     let logger = state.logger.clone();
-    let api_key = runtime.curseforge.key().map(str::to_string);
+    let managed_dir = paths.managed.clone();
     let game_version = runtime.minecraft.version.clone();
-    let logged_source = source.clone();
     let installed = tauri::async_runtime::spawn_blocking(move || {
         let downloader = Downloader::new().map_err(user)?;
         let cancel = AtomicBool::new(false);
-        catalog::install(
+        let installed = catalog::install(
             &downloader,
-            &source,
             &kind,
             &project_id,
             &destination,
             &game_version,
-            api_key.as_deref(),
             &cancel,
             &mut |_, _| {},
         )
-        .map_err(user)
+        .map_err(user)?;
+        // Remember the exact bytes so later guard scans can detect a swap.
+        if let Ok(hash) = sha256_file(&destination.join(&installed.file_name)) {
+            let _ = anticheat::record_install(&managed_dir, &installed.file_name, &hash, &project_id);
+        }
+        Ok::<_, UserError>(installed)
     })
     .await
     .map_err(|error| UserError::with_detail("catalog_failed", error.to_string()))??;
     logger.info(
         "catalog",
-        format!(
-            "Installed {} from {} ({} bytes)",
-            installed.file_name, logged_source, installed.size
-        ),
+        format!("Installed {} ({} bytes)", installed.file_name, installed.size),
     );
     Ok(CatalogInstall {
         file_name: installed.file_name,
@@ -1223,6 +1425,10 @@ fn main() {
             install_update,
             refresh_server,
             mojang_status,
+            anticheat_scan,
+            anticheat_quarantine,
+            anticheat_restore,
+            anticheat_export,
             search_catalog,
             install_catalog_item,
             list_mods,

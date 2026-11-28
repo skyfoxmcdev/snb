@@ -1,10 +1,23 @@
 {
   "schemaVersion": 1,
-  "latestVersion": "0.1.9",
-  "minimumVersion": "0.1.9",
+  "latestVersion": "0.2.0",
+  "minimumVersion": "0.2.0",
   "notes": {
-    "en": "New Discover panel: search and install mods, shaders and resource packs from Modrinth without leaving the launcher, with size and checksum verification. CurseForge is also supported when the project owner configures an API key.",
-    "fr": "Nouveau panneau Découvrir : recherchez et installez des mods, shaders et packs de ressources depuis Modrinth sans quitter le launcher, avec vérification de la taille et de l'empreinte. CurseForge est aussi pris en charge lorsque le propriétaire du projet configure une clé API."
+    "en": "New Shield: a local integrity guard that detects known cheat mods, X-Ray resource packs, tampered files and unsafe launch arguments before playing. The Discover catalogue is now Modrinth-only.",
+    "fr": "Nouveau Bouclier : un contrôle d'intégrité local qui détecte les mods de triche connus, les packs X-Ray, les fichiers altérés et les arguments de lancement dangereux avant de jouer. Le catalogue Découvrir utilise désormais uniquement Modrinth."
+  },
+  "anticheat": {
+    "rulesVersion": "2026.11",
+    "enforcement": "block",
+    "blockSeverity": "high",
+    "strict": false,
+    "scanResourcepacks": true,
+    "scanShaders": true,
+    "bannedModIds": [],
+    "bannedNames": [],
+    "bannedHashes": [],
+    "trustedModIds": [],
+    "trustedHashes": []
   },
   "announcements": [
     {

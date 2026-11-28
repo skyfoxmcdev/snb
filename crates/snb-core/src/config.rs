@@ -325,6 +325,93 @@ impl RemoteLinks {
     }
 }
 
+/// Server-published rules for the launcher's integrity guard.
+///
+/// Everything here is optional: an empty object keeps the built-in detection
+/// rules and the default `block` policy. The owner can publish extra bans and
+/// a trusted allowlist without shipping a new launcher build.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct GuardRemoteRules {
+    pub rules_version: Option<String>,
+    /// `monitor`, `block` or `quarantine`.
+    pub enforcement: Option<String>,
+    /// Lowest severity that blocks a launch: `low`, `medium`, `high` or `critical`.
+    pub block_severity: Option<String>,
+    /// Treat every mod the launcher did not install as a finding.
+    pub strict: Option<bool>,
+    pub scan_resourcepacks: Option<bool>,
+    pub scan_shaders: Option<bool>,
+    /// Extra mod ids banned by the server.
+    pub banned_mod_ids: Vec<String>,
+    /// Extra file-name tokens banned by the server (e.g. `freecam`).
+    pub banned_names: Vec<String>,
+    /// SHA-256 digests of banned files.
+    pub banned_hashes: Vec<String>,
+    /// Known-good ids/hashes that must never be flagged.
+    pub trusted_mod_ids: Vec<String>,
+    pub trusted_hashes: Vec<String>,
+}
+
+fn clean_guard_token(value: &str, max: usize) -> Option<String> {
+    let token = value.trim().to_ascii_lowercase();
+    if token.is_empty()
+        || token.len() > max
+        || !token
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+    {
+        return None;
+    }
+    Some(token)
+}
+
+fn clean_guard_list(list: &mut Vec<String>, max_len: usize, max_items: usize) {
+    let mut seen = std::collections::HashSet::new();
+    *list = list
+        .iter()
+        .filter_map(|value| clean_guard_token(value, max_len))
+        .filter(|value| seen.insert(value.clone()))
+        .take(max_items)
+        .collect();
+}
+
+fn clean_guard_hashes(list: &mut Vec<String>) {
+    let mut seen = std::collections::HashSet::new();
+    *list = list
+        .iter()
+        .map(|value| value.trim().to_ascii_lowercase())
+        .filter(|value| {
+            value.len() == 64
+                && value.chars().all(|c| c.is_ascii_hexdigit())
+                && seen.insert(value.clone())
+        })
+        .take(500)
+        .collect();
+}
+
+impl GuardRemoteRules {
+    pub fn clean(&mut self) {
+        self.rules_version = self
+            .rules_version
+            .take()
+            .and_then(|value| clean_guard_token(&value, 32));
+        self.enforcement = self.enforcement.take().and_then(|value| {
+            let value = value.trim().to_ascii_lowercase();
+            matches!(value.as_str(), "monitor" | "block" | "quarantine").then_some(value)
+        });
+        self.block_severity = self.block_severity.take().and_then(|value| {
+            let value = value.trim().to_ascii_lowercase();
+            matches!(value.as_str(), "low" | "medium" | "high" | "critical").then_some(value)
+        });
+        clean_guard_list(&mut self.banned_mod_ids, 64, 200);
+        clean_guard_list(&mut self.banned_names, 48, 200);
+        clean_guard_hashes(&mut self.banned_hashes);
+        clean_guard_list(&mut self.trusted_mod_ids, 64, 200);
+        clean_guard_hashes(&mut self.trusted_hashes);
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct LauncherInfo {
@@ -336,6 +423,7 @@ pub struct LauncherInfo {
     pub buttons: Vec<RemoteButton>,
     pub links: RemoteLinks,
     pub automodpack: Option<AutomodpackOverride>,
+    pub anticheat: GuardRemoteRules,
     pub maintenance: MaintenanceState,
 }
 
@@ -350,6 +438,7 @@ impl Default for LauncherInfo {
             buttons: Vec::new(),
             links: RemoteLinks::default(),
             automodpack: None,
+            anticheat: GuardRemoteRules::default(),
             maintenance: MaintenanceState::default(),
         }
     }
@@ -417,6 +506,7 @@ impl LauncherInfo {
         self.maintenance.message.clean(MAX_DESCRIPTION);
         self.links.clean();
         self.automodpack = self.automodpack.take().and_then(AutomodpackOverride::validated);
+        self.anticheat.clean();
 
         self.announcements.truncate(10);
         let mut seen = std::collections::HashSet::new();
@@ -855,30 +945,6 @@ impl AutomodpackOverride {
     }
 }
 
-/// CurseForge's official API needs a key, so Modrinth works out of the box and
-/// CurseForge becomes available as soon as the owner supplies one (build-time
-/// `launcher-config.json`, or the `SNB_CURSEFORGE_API_KEY` build variable).
-/// The key is never shown to the player and never sent anywhere but
-/// `api.curseforge.com`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
-#[serde(rename_all = "camelCase", default)]
-pub struct CurseforgeRuntime {
-    pub api_key: String,
-}
-
-impl CurseforgeRuntime {
-    /// The configured key, or `None` when CurseForge is not set up.
-    pub fn key(&self) -> Option<&str> {
-        let configured = self.api_key.trim();
-        if !configured.is_empty() {
-            return Some(configured);
-        }
-        option_env!("SNB_CURSEFORGE_API_KEY")
-            .map(str::trim)
-            .filter(|key| !key.is_empty())
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct UpdateRuntime {
@@ -909,7 +975,6 @@ pub struct RuntimeConfig {
     pub adoptium_api_base: String,
     pub automodpack: AutoModpackRuntime,
     pub update: UpdateRuntime,
-    pub curseforge: CurseforgeRuntime,
     pub server_entry_name: String,
     pub backup_folder_name: String,
 }
@@ -926,7 +991,6 @@ impl Default for RuntimeConfig {
                 .to_string(),
             automodpack: AutoModpackRuntime::default(),
             update: UpdateRuntime::default(),
-            curseforge: CurseforgeRuntime::default(),
             server_entry_name: "Sky & Beyond".to_string(),
             backup_folder_name: "snb-backups".to_string(),
         }

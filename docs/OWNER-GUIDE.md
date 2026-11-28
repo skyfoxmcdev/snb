@@ -28,23 +28,56 @@ Edit `src-tauri/resources/launcher-config.json` before building:
 | `automodpack.version/sha256/fileName` | Bundled custom AutoModpack JAR (`src-tauri/resources/`). The SHA-256 identifies the build and replaces older copies. |
 | `update.channel` | `stable` or `beta`. Stable reads `launcher/update-manifest.json`. |
 | `update.publicKey` | Optional raw 32-byte Ed25519 public key in base64. Empty means SHA-256-only updates. |
-| `curseforge.apiKey` | Optional CurseForge API key. Empty means only Modrinth appears in the player's Discover panel. |
+| `anticheat` | Server-published guard policy (see below). Optional; the built-in rules and `block` policy apply when absent. |
 | `serverEntryName` | Name of the multiplayer entry (`Sky & Beyond`). |
 | `backupFolderName` | Backup folder inside the instance (`snb-backups`). |
 
 The launcher embeds this file at build time. Rebuild and release after changing it.
 
-### In-launcher catalogue (Modrinth and CurseForge)
+### In-launcher catalogue (Modrinth)
 
-The Discover panel searches and installs mods, shaders and resource packs without leaving the launcher. Modrinth needs no configuration. CurseForge's official API requires a key:
-
-1. Create a key at <https://console.curseforge.com/> (free; it is rate limited per key).
-2. Either put it in `curseforge.apiKey` before building, or export `SNB_CURSEFORGE_API_KEY` in the build environment and leave the JSON field empty. The environment variable is compiled in and never written to the repository.
-3. Rebuild and release. The key ships inside the installer, so treat it as a rate-limit key, not a secret. Without a key the CurseForge tab is disabled and Modrinth still works.
-
-Downloads are limited to `*.modrinth.com` and `*.forgecdn.net`, and every file is verified (announced size plus SHA-1 when the provider publishes one) before it is written to `mods/`, `shaderpacks/` or `resourcepacks/`. The launcher never installs into `.minecraft`.
+The Discover panel searches and installs mods, shaders and resource packs without leaving the launcher. Modrinth needs no configuration or API key. Downloads are limited to `*.modrinth.com`, and every file is verified (announced size plus SHA-1 when published) before it is written to `mods/`, `shaderpacks/` or `resourcepacks/`. The launcher never installs into `.minecraft`.
 
 AutoModpack stays authoritative: a mod installed from the catalogue can be removed by AutoModpack on the next synchronisation if the server's pack does not contain it. The panel warns players about this.
+
+### Shield (client integrity guard)
+
+The Shield scans the dedicated instance before every launch and every 8 seconds while the game runs. It combines several layers:
+
+- curated signatures for known cheat clients and mods (Freecam, X-Ray, Wurst, Meteor, Impact, LiquidBounce, Baritone, Kill Aura, Aimbot, ESP, Tracers, Nuker, Auto Clicker, Seed Cracker…), matched by file-name token, NeoForge/Fabric mod id and class package;
+- JAR inspection, including nested `jar-in-jar` archives;
+- SHA-256 bans and a trusted allowlist published in `config/launcher.json`;
+- an install ledger (`.snb/mod-ledger.json`): a mod installed from Modrinth is pinned by hash, so a swapped file is reported as tampered;
+- resource-pack texture analysis: two or more base block textures rendered mostly transparent (stone, deepslate, dirt…) identify an X-Ray pack even when it is renamed;
+- launch-argument checks: `-javaagent`, `-agentlib`, `-agentpath`, boot classpath and coremod loading are reported.
+
+Publish the policy in `repository/config/launcher.json`:
+
+```json
+"anticheat": {
+  "rulesVersion": "2026.11",
+  "enforcement": "block",
+  "blockSeverity": "high",
+  "strict": false,
+  "scanResourcepacks": true,
+  "scanShaders": true,
+  "bannedModIds": ["example-cheat"],
+  "bannedNames": ["examplecheat"],
+  "bannedHashes": ["<64 hex characters>"],
+  "trustedModIds": ["known-good-mod"],
+  "trustedHashes": ["<64 hex characters>"]
+}
+```
+
+- `enforcement`: `monitor` records findings only, `block` prevents the launch, `quarantine` moves the flagged files to `<instance>/.snb/quarantine/` and relaunches the scan (the launch proceeds only if the instance is then clean).
+- `blockSeverity`: lowest severity that blocks (`low`, `medium`, `high`, `critical`; default `high`).
+- `strict`: also reports mods the launcher did not install (medium, never blocks by default).
+- `bannedNames` are matched as whole file-name tokens, so `freecam` matches `Freecam-1.2.0.jar` but not `flywheel`.
+- `trustedModIds` / `trustedHashes` suppress false positives; add the id or file hash of a legitimate mod instead of lowering the policy.
+
+Players can see the report, export it and restore a quarantined file from the Shield panel. Nothing is uploaded and no file outside the instance is read.
+
+**Limits:** a client-side check is advisory. A player who patches the launcher or runs a custom client can bypass it. Use the Shield to keep an honest modpack clean and to give staff evidence; keep a server-side anti-cheat as the authority. The Shield never scans other processes, screens or network traffic.
 
 ## 3. Publish the GitHub Pages repository
 

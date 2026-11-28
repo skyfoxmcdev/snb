@@ -7,11 +7,13 @@ import {
   IconGlobe,
   IconLayers,
   IconPackage,
+  IconShield,
 } from "./Icons";
 
 interface IconRailProps {
   onSettings: () => void;
   onMods: () => void;
+  onGuard: () => void;
   onCatalog: () => void;
   onContent: () => void;
   onBackups: () => void;
@@ -19,7 +21,7 @@ interface IconRailProps {
   links: { website?: string; discord?: string };
 }
 
-export function IconRail({ onSettings, onMods, onCatalog, onContent, onBackups, onOpenUrl, links }: IconRailProps) {
+export function IconRail({ onSettings, onMods, onGuard, onCatalog, onContent, onBackups, onOpenUrl, links }: IconRailProps) {
   const community = [
     links.website ? { id: "website", label: "Website", url: links.website, icon: <IconGlobe size={21} /> } : null,
     links.discord ? { id: "discord", label: "Discord", url: links.discord, icon: <IconChat size={21} /> } : null,
@@ -32,6 +34,9 @@ export function IconRail({ onSettings, onMods, onCatalog, onContent, onBackups, 
       </button>
       <button type="button" className="rail-button" aria-label="Mods" title="Mods" onClick={onMods}>
         <IconPackage size={21} />
+      </button>
+      <button type="button" className="rail-button" aria-label="Guard" title="Guard" onClick={onGuard}>
+        <IconShield size={21} />
       </button>
       <button type="button" className="rail-button" aria-label="Discover" title="Discover" onClick={onCatalog}>
         <IconCompass size={21} />

@@ -65,17 +65,10 @@ export interface Bootstrap {
     automodpack: { version: string };
   };
   update: UpdateCheck;
-  catalog: CatalogProviders;
   updateRunId?: string;
 }
 
-export interface CatalogProviders {
-  modrinth: boolean;
-  curseforge: boolean;
-}
-
 export interface CatalogHit {
-  source: string;
   projectId: string;
   slug: string;
   name: string;
@@ -90,6 +83,79 @@ export interface CatalogInstall {
   fileName: string;
   version: string;
   size: number;
+}
+
+export type GuardSeverity = "low" | "medium" | "high" | "critical";
+
+export interface GuardFinding {
+  code: string;
+  severity: GuardSeverity;
+  category: string;
+  location: string;
+  target: string;
+  title: string;
+  detail: string;
+  matched?: string;
+  path?: string;
+  sha256?: string;
+  ruleId?: string;
+  quarantinable: boolean;
+}
+
+export interface GuardReport {
+  schemaVersion: number;
+  scannedAtMs: number;
+  durationMs: number;
+  rulesVersion: string;
+  status: string;
+  blocking: boolean;
+  score: number;
+  enforcement: string;
+  blockSeverity: GuardSeverity;
+  strict: boolean;
+  findings: GuardFinding[];
+  modsScanned: number;
+  disabledScanned: number;
+  packsScanned: number;
+  shadersScanned: number;
+  trusted: number;
+  unverified: number;
+  notes: string[];
+}
+
+export interface GuardPolicyView {
+  enforcement: string;
+  blockSeverity: GuardSeverity;
+  strict: boolean;
+  scanResourcepacks: boolean;
+  scanShaders: boolean;
+  rulesVersion: string;
+}
+
+export interface GuardQuarantineEntry {
+  id: string;
+  fileName: string;
+  original: string;
+  reason: string;
+  sha256?: string;
+  quarantinedAtMs: number;
+}
+
+export interface GuardHistoryEntry {
+  scannedAtMs: number;
+  status: string;
+  blocking: boolean;
+  score: number;
+  findings: number;
+  rulesVersion: string;
+  durationMs: number;
+}
+
+export interface GuardPayload {
+  report: GuardReport;
+  policy: GuardPolicyView;
+  quarantine: GuardQuarantineEntry[];
+  history: GuardHistoryEntry[];
 }
 
 export interface StepProgress {

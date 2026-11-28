@@ -10,6 +10,7 @@ import type {
   Backup,
   Bootstrap,
   ContentView,
+  GuardFinding,
   InstallReport,
   Lang,
   ModView,
@@ -27,6 +28,7 @@ import { NewsPanel } from "./ui/NewsPanel";
 import { ServerPopover } from "./ui/ServerPopover";
 import { LibraryPanel, type LibraryKind } from "./ui/LibraryPanel";
 import { CatalogPanel } from "./ui/CatalogPanel";
+import { ShieldPanel } from "./ui/ShieldPanel";
 import { InstallProgress } from "./ui/InstallProgress";
 import { Onboarding } from "./ui/Onboarding";
 import { UpdateGate } from "./ui/UpdateGate";
@@ -51,6 +53,9 @@ export default function App() {
   const [launching, setLaunching] = useState(false);
   const [library, setLibrary] = useState<LibraryKind | null>(null);
   const [catalogOpen, setCatalogOpen] = useState(false);
+  const [guardOpen, setGuardOpen] = useState(false);
+  const [guardBlocked, setGuardBlocked] = useState(false);
+  const [guardAlert, setGuardAlert] = useState<GuardFinding[] | null>(null);
   const [contentKind, setContentKind] = useState("shader");
   const [mods, setMods] = useState<ModView[]>([]);
   const [content, setContent] = useState<ContentView[]>([]);
@@ -140,6 +145,9 @@ export default function App() {
     }).then((un) => unlisteners.push(un));
     void listen<{ current: number; total: number }>("update-progress", (event) => {
       if (!disposed) setUpdateProgress(event.payload);
+    }).then((un) => unlisteners.push(un));
+    void listen<GuardFinding[]>("anticheat-alert", (event) => {
+      if (!disposed) setGuardAlert(event.payload);
     }).then((un) => unlisteners.push(un));
     return () => {
       disposed = true;
@@ -243,10 +251,16 @@ export default function App() {
   const play = async () => {
     setLaunching(true);
     setError(null);
+    setGuardBlocked(false);
     try {
       await invoke("launch_game");
     } catch (cause) {
-      setError(humanError(cause));
+      const code = humanError(cause);
+      if (code === "anticheat_blocked") {
+        setGuardBlocked(true);
+      } else {
+        setError(code);
+      }
       setLaunching(false);
     }
   };
@@ -422,7 +436,12 @@ export default function App() {
     : boot.remote?.server?.maintenance
       ? pickText(boot.remote?.server?.maintenanceMessage, lang) || t("maintenance")
       : "";
-  const hasNotice = Boolean(error || maintenanceMessage || (boot.update?.decision && !boot.update.required));
+  const hasNotice = Boolean(
+    error ||
+      guardBlocked ||
+      maintenanceMessage ||
+      (boot.update?.decision && !boot.update.required),
+  );
 
   return (
     <div className="launcher">
@@ -439,6 +458,33 @@ export default function App() {
           onMaximize={toggleMaximize}
           onClose={closeWindow}
         />
+
+        {guardAlert && (
+          <div className="update-toast update-toast--alert" role="alert">
+            <span className="status-dot status-dot--offline" aria-hidden="true" />
+            <span>
+              {t("guardAlert")} ({guardAlert.length})
+            </span>
+            <button
+              type="button"
+              className="text-link"
+              onClick={() => {
+                setGuardAlert(null);
+                setGuardOpen(true);
+              }}
+            >
+              {t("guardAlertOpen")}
+            </button>
+            <button
+              type="button"
+              className="update-toast-close"
+              aria-label={t("close")}
+              onClick={() => setGuardAlert(null)}
+            >
+              ×
+            </button>
+          </div>
+        )}
 
         {updatedVersion && (
           <div className="update-toast" role="status" aria-live="polite">
@@ -536,8 +582,14 @@ export default function App() {
             <IconRail
               onSettings={() => void invoke("open_settings_window")}
               onMods={() => void openMods()}
+              onGuard={() => {
+                setLibrary(null);
+                setCatalogOpen(false);
+                setGuardOpen(true);
+              }}
               onCatalog={() => {
                 setLibrary(null);
+                setGuardOpen(false);
                 setCatalogOpen(true);
               }}
               onContent={() => void openContent()}
@@ -562,6 +614,15 @@ export default function App() {
 
             {hasNotice && (
               <div className="stage-notices">
+                {guardBlocked && (
+                  <div className="stage-notice">
+                    <span className="status-dot status-dot--offline" aria-hidden="true" />
+                    <span>{t("guardBlocked")}</span>
+                    <button type="button" className="text-link" onClick={() => setGuardOpen(true)}>
+                      {t("guardOpen")}
+                    </button>
+                  </div>
+                )}
                 {error && (
                   <div className="stage-notice">
                     <span className="status-dot status-dot--offline" aria-hidden="true" />
@@ -664,11 +725,14 @@ export default function App() {
               onOpenLogs={() => void invoke("open_folder", { kind: "logs" })}
             />
 
+            {guardOpen && (
+              <ShieldPanel lang={lang} t={t} onClose={() => setGuardOpen(false)} />
+            )}
+
             {catalogOpen && (
               <CatalogPanel
                 lang={lang}
                 t={t}
-                providers={boot.catalog ?? { modrinth: true, curseforge: false }}
                 onClose={() => setCatalogOpen(false)}
                 onInstalled={(installedKind) => {
                   if (installedKind === "mod") void loadMods();
