@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "latestVersion": "0.2.0",
-  "minimumVersion": "0.2.0",
+  "latestVersion": "0.2.1",
+  "minimumVersion": "0.2.1",
   "notes": {
     "en": "New Shield: a local integrity guard that detects known cheat mods, X-Ray resource packs, tampered files and unsafe launch arguments before playing. The Discover catalogue is now Modrinth-only.",
     "fr": "Nouveau Bouclier : un contrôle d'intégrité local qui détecte les mods de triche connus, les packs X-Ray, les fichiers altérés et les arguments de lancement dangereux avant de jouer. Le catalogue Découvrir utilise désormais uniquement Modrinth."
