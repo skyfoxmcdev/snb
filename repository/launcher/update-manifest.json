@@ -1,20 +1,20 @@
 {
   "schemaVersion": 1,
-  "version": "0.1.9",
-  "minimumVersion": "0.1.9",
+  "version": "0.2.0",
+  "minimumVersion": "0.2.0",
   "mandatory": true,
-  "releasedAt": "2026-11-28T20:55:16Z",
+  "releasedAt": "2026-11-28T21:34:40.286Z",
   "notes": {
-    "en": "New Discover panel: search and install mods, shaders and resource packs from Modrinth without leaving the launcher, with size and checksum verification. CurseForge is also supported when the project owner configures an API key.",
-    "fr": "Nouveau panneau Découvrir : recherchez et installez des mods, shaders et packs de ressources depuis Modrinth sans quitter le launcher, avec vérification de la taille et de l'empreinte. CurseForge est aussi pris en charge lorsque le propriétaire du projet configure une clé API."
+    "en": "New Shield: a local integrity guard that detects known cheat mods, X-Ray resource packs, tampered files and unsafe launch arguments before playing, with block/quarantine policies, history and export. The Discover catalogue is now Modrinth-only.",
+    "fr": "Nouveau Bouclier : un contrôle d'intégrité local qui détecte les mods de triche connus, les packs X-Ray, les fichiers altérés et les arguments de lancement dangereux avant de jouer, avec politiques de blocage/quarantaine, historique et export. Le catalogue Découvrir utilise désormais uniquement Modrinth."
   },
   "platforms": {
     "windows-x86_64": {
-      "url": "https://github.com/skyfoxmcdev/snb/releases/download/v0.1.9/Sky-and-Beyond_0.1.9_x64-setup.exe",
-      "sha256": "a1fb3bc294704e9c21da968dcf3ab78f4427895b8412221ecf0180dbadbdaf1d",
-      "size": 23383932,
+      "url": "https://github.com/skyfoxmcdev/snb/releases/download/v0.2.0/Sky-and-Beyond_0.2.0_x64-setup.exe",
+      "sha256": "b52847f3b78a3ff2641ce9fe705e276fd6a387ab1311f1f542c21bb0e7d2e393",
+      "size": 23463045,
       "signature": null,
-      "fileName": "Sky-and-Beyond_0.1.9_x64-setup.exe"
+      "fileName": "Sky-and-Beyond_0.2.0_x64-setup.exe"
     }
   }
 }
