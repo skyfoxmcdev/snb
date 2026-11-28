@@ -10,7 +10,9 @@ use std::time::Duration;
 use serde::Serialize;
 use snb_core::automodpack::ensure_automodpack;
 use snb_core::backups::{create_backup, list_backups, restore_backup};
+use snb_core::catalog::{self, CatalogHit};
 use snb_core::config::{AutomodpackOverride, RuntimeConfig};
+use snb_core::http::Downloader;
 use snb_core::diagnostics::create_diagnostics_archive;
 use snb_core::error::{AppError, UserError};
 use snb_core::instance::GamePaths;
@@ -67,7 +69,23 @@ struct BootstrapPayload {
     game_running: bool,
     paths: PathsSummary,
     update: UpdateCheck,
+    catalog: CatalogProviders,
     update_run_id: Option<String>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CatalogProviders {
+    modrinth: bool,
+    curseforge: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CatalogInstall {
+    file_name: String,
+    version: String,
+    size: u64,
 }
 
 #[derive(Serialize)]
@@ -201,6 +219,10 @@ async fn bootstrap(state: State<'_, AppState>) -> Result<BootstrapPayload, UserE
             mods_dir: paths.mods.to_string_lossy().to_string(),
         },
         update,
+        catalog: CatalogProviders {
+            modrinth: true,
+            curseforge: runtime.curseforge.key().is_some(),
+        },
         update_run_id: state.update_run_id.clone(),
     })
 }
@@ -608,6 +630,93 @@ fn add_jar(source: &Path, destination: &Path) -> Result<(), UserError> {
     fs::copy(source, &temp).map_err(io_error)?;
     fs::rename(temp, target).map_err(io_error)?;
     Ok(())
+}
+
+/// Search Modrinth or CurseForge for this instance's Minecraft version and
+/// NeoForge loader. Results are read-only; nothing is written until the player
+/// installs one.
+#[tauri::command]
+async fn search_catalog(
+    state: State<'_, AppState>,
+    source: String,
+    kind: String,
+    query: String,
+    offset: u32,
+) -> Result<Vec<CatalogHit>, UserError> {
+    let runtime = state.runtime.clone();
+    let api_key = runtime.curseforge.key().map(str::to_string);
+    tauri::async_runtime::spawn_blocking(move || {
+        let downloader = Downloader::new().map_err(user)?;
+        catalog::search(
+            &downloader,
+            &source,
+            &kind,
+            &query,
+            offset.min(5_000),
+            &runtime.minecraft.version,
+            api_key.as_deref(),
+        )
+        .map_err(user)
+    })
+    .await
+    .map_err(|error| UserError::with_detail("catalog_failed", error.to_string()))?
+}
+
+/// Install the newest matching file of a catalog project into the dedicated
+/// instance, without leaving the launcher.
+#[tauri::command]
+async fn install_catalog_item(
+    state: State<'_, AppState>,
+    source: String,
+    kind: String,
+    project_id: String,
+) -> Result<CatalogInstall, UserError> {
+    if state.installing.load(Ordering::Relaxed) {
+        return Err(UserError::new("installation_in_progress"));
+    }
+    let settings = current_settings(&state);
+    let paths = game_paths(&state, &settings);
+    let destination = match kind.as_str() {
+        "mod" => paths.mods.clone(),
+        "shader" => paths.shaderpacks.clone(),
+        "resourcepack" => paths.resourcepacks.clone(),
+        _ => return Err(UserError::new("catalog_kind_invalid")),
+    };
+    let runtime = state.runtime.clone();
+    let logger = state.logger.clone();
+    let api_key = runtime.curseforge.key().map(str::to_string);
+    let game_version = runtime.minecraft.version.clone();
+    let logged_source = source.clone();
+    let installed = tauri::async_runtime::spawn_blocking(move || {
+        let downloader = Downloader::new().map_err(user)?;
+        let cancel = AtomicBool::new(false);
+        catalog::install(
+            &downloader,
+            &source,
+            &kind,
+            &project_id,
+            &destination,
+            &game_version,
+            api_key.as_deref(),
+            &cancel,
+            &mut |_, _| {},
+        )
+        .map_err(user)
+    })
+    .await
+    .map_err(|error| UserError::with_detail("catalog_failed", error.to_string()))??;
+    logger.info(
+        "catalog",
+        format!(
+            "Installed {} from {} ({} bytes)",
+            installed.file_name, logged_source, installed.size
+        ),
+    );
+    Ok(CatalogInstall {
+        file_name: installed.file_name,
+        version: installed.version,
+        size: installed.size,
+    })
 }
 
 #[tauri::command]
@@ -1114,6 +1223,8 @@ fn main() {
             install_update,
             refresh_server,
             mojang_status,
+            search_catalog,
+            install_catalog_item,
             list_mods,
             add_mod_paths,
             pick_and_add_mods,

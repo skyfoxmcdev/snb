@@ -26,6 +26,7 @@ import { BottomBar } from "./ui/BottomBar";
 import { NewsPanel } from "./ui/NewsPanel";
 import { ServerPopover } from "./ui/ServerPopover";
 import { LibraryPanel, type LibraryKind } from "./ui/LibraryPanel";
+import { CatalogPanel } from "./ui/CatalogPanel";
 import { InstallProgress } from "./ui/InstallProgress";
 import { Onboarding } from "./ui/Onboarding";
 import { UpdateGate } from "./ui/UpdateGate";
@@ -49,6 +50,7 @@ export default function App() {
   const [installing, setInstalling] = useState(false);
   const [launching, setLaunching] = useState(false);
   const [library, setLibrary] = useState<LibraryKind | null>(null);
+  const [catalogOpen, setCatalogOpen] = useState(false);
   const [contentKind, setContentKind] = useState("shader");
   const [mods, setMods] = useState<ModView[]>([]);
   const [content, setContent] = useState<ContentView[]>([]);
@@ -534,6 +536,10 @@ export default function App() {
             <IconRail
               onSettings={() => void invoke("open_settings_window")}
               onMods={() => void openMods()}
+              onCatalog={() => {
+                setLibrary(null);
+                setCatalogOpen(true);
+              }}
               onContent={() => void openContent()}
               onBackups={() => void loadBackups()}
               onOpenUrl={openUrl}
@@ -658,6 +664,19 @@ export default function App() {
               onOpenLogs={() => void invoke("open_folder", { kind: "logs" })}
             />
 
+            {catalogOpen && (
+              <CatalogPanel
+                lang={lang}
+                t={t}
+                providers={boot.catalog ?? { modrinth: true, curseforge: false }}
+                onClose={() => setCatalogOpen(false)}
+                onInstalled={(installedKind) => {
+                  if (installedKind === "mod") void loadMods();
+                  else void loadContent(installedKind);
+                }}
+              />
+            )}
+
             {library && (
               <LibraryPanel
                 kind={library}
@@ -670,6 +689,10 @@ export default function App() {
                 selectedWorld={selectedWorld}
                 backups={backups}
                 onClose={() => setLibrary(null)}
+                onBrowse={() => {
+                  setLibrary(null);
+                  setCatalogOpen(true);
+                }}
                 onAddMods={async () => {
                   await invoke("pick_and_add_mods");
                   await loadMods();

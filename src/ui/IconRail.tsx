@@ -1,16 +1,25 @@
 import type { ReactNode } from "react";
-import { IconArchive, IconChat, IconGear, IconGlobe, IconLayers, IconPackage } from "./Icons";
+import {
+  IconArchive,
+  IconChat,
+  IconCompass,
+  IconGear,
+  IconGlobe,
+  IconLayers,
+  IconPackage,
+} from "./Icons";
 
 interface IconRailProps {
   onSettings: () => void;
   onMods: () => void;
+  onCatalog: () => void;
   onContent: () => void;
   onBackups: () => void;
   onOpenUrl: (url: string) => void;
   links: { website?: string; discord?: string };
 }
 
-export function IconRail({ onSettings, onMods, onContent, onBackups, onOpenUrl, links }: IconRailProps) {
+export function IconRail({ onSettings, onMods, onCatalog, onContent, onBackups, onOpenUrl, links }: IconRailProps) {
   const community = [
     links.website ? { id: "website", label: "Website", url: links.website, icon: <IconGlobe size={21} /> } : null,
     links.discord ? { id: "discord", label: "Discord", url: links.discord, icon: <IconChat size={21} /> } : null,
@@ -23,6 +32,9 @@ export function IconRail({ onSettings, onMods, onContent, onBackups, onOpenUrl, 
       </button>
       <button type="button" className="rail-button" aria-label="Mods" title="Mods" onClick={onMods}>
         <IconPackage size={21} />
+      </button>
+      <button type="button" className="rail-button" aria-label="Discover" title="Discover" onClick={onCatalog}>
+        <IconCompass size={21} />
       </button>
       <button type="button" className="rail-button" aria-label="Content" title="Content" onClick={onContent}>
         <IconLayers size={21} />

@@ -16,6 +16,7 @@ interface LibraryPanelProps {
   backups: Backup[];
   onClose: () => void;
   onAddMods: () => void;
+  onBrowse: () => void;
   onToggleMod: (mod: ModView) => void;
   onRemoveMod: (mod: ModView) => void;
   onContentKind: (kind: string) => void;
@@ -41,6 +42,7 @@ export function LibraryPanel(props: LibraryPanelProps) {
     backups,
     onClose,
     onAddMods,
+    onBrowse,
     onToggleMod,
     onRemoveMod,
     onContentKind,
@@ -83,6 +85,9 @@ export function LibraryPanel(props: LibraryPanelProps) {
             <div className="library-actions">
               <button type="button" className="solid-button" onClick={onAddMods}>
                 {t("addMods")}
+              </button>
+              <button type="button" className="text-link" onClick={onBrowse}>
+                {t("discover")}
               </button>
               <button type="button" className="text-link" onClick={() => onOpenFolder("mods")}>
                 {t("openFolder")}
@@ -168,6 +173,11 @@ export function LibraryPanel(props: LibraryPanelProps) {
               >
                 {contentKind === "datapack" ? t("addDatapack") : t("add")}
               </button>
+              {contentKind !== "datapack" && (
+                <button type="button" className="text-link" onClick={onBrowse}>
+                  {t("discover")}
+                </button>
+              )}
               <button
                 type="button"
                 className="text-link"

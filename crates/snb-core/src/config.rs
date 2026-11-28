@@ -855,6 +855,30 @@ impl AutomodpackOverride {
     }
 }
 
+/// CurseForge's official API needs a key, so Modrinth works out of the box and
+/// CurseForge becomes available as soon as the owner supplies one (build-time
+/// `launcher-config.json`, or the `SNB_CURSEFORGE_API_KEY` build variable).
+/// The key is never shown to the player and never sent anywhere but
+/// `api.curseforge.com`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct CurseforgeRuntime {
+    pub api_key: String,
+}
+
+impl CurseforgeRuntime {
+    /// The configured key, or `None` when CurseForge is not set up.
+    pub fn key(&self) -> Option<&str> {
+        let configured = self.api_key.trim();
+        if !configured.is_empty() {
+            return Some(configured);
+        }
+        option_env!("SNB_CURSEFORGE_API_KEY")
+            .map(str::trim)
+            .filter(|key| !key.is_empty())
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct UpdateRuntime {
@@ -885,6 +909,7 @@ pub struct RuntimeConfig {
     pub adoptium_api_base: String,
     pub automodpack: AutoModpackRuntime,
     pub update: UpdateRuntime,
+    pub curseforge: CurseforgeRuntime,
     pub server_entry_name: String,
     pub backup_folder_name: String,
 }
@@ -901,6 +926,7 @@ impl Default for RuntimeConfig {
                 .to_string(),
             automodpack: AutoModpackRuntime::default(),
             update: UpdateRuntime::default(),
+            curseforge: CurseforgeRuntime::default(),
             server_entry_name: "Sky & Beyond".to_string(),
             backup_folder_name: "snb-backups".to_string(),
         }

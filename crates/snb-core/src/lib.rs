@@ -1,5 +1,6 @@
 pub mod automodpack;
 pub mod backups;
+pub mod catalog;
 pub mod config;
 pub mod diagnostics;
 pub mod error;

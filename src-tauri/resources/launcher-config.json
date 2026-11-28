@@ -20,6 +20,9 @@
     "channel": "stable",
     "publicKey": ""
   },
+  "curseforge": {
+    "apiKey": ""
+  },
   "serverEntryName": "Sky & Beyond",
   "backupFolderName": "snb-backups"
 }

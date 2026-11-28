@@ -54,6 +54,13 @@ export const IconLifeBuoy = (props: IconProps) => (
   </Svg>
 );
 
+export const IconCompass = (props: IconProps) => (
+  <Svg {...props}>
+    <circle cx="12" cy="12" r="9" />
+    <path d="m15.4 8.6-2 5.2-5.2 2 2-5.2 5.2-2Z" />
+  </Svg>
+);
+
 export const IconPackage = (props: IconProps) => (
   <Svg {...props}>
     <path d="M21 8v8a2 2 0 0 1-1 1.73l-7 4a2 2 0 0 1-2 0l-7-4A2 2 0 0 1 3 16V8a2 2 0 0 1 1-1.73l7-4a2 2 0 0 1 2 0l7 4A2 2 0 0 1 21 8Z" />

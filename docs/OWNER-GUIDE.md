@@ -28,10 +28,23 @@ Edit `src-tauri/resources/launcher-config.json` before building:
 | `automodpack.version/sha256/fileName` | Bundled custom AutoModpack JAR (`src-tauri/resources/`). The SHA-256 identifies the build and replaces older copies. |
 | `update.channel` | `stable` or `beta`. Stable reads `launcher/update-manifest.json`. |
 | `update.publicKey` | Optional raw 32-byte Ed25519 public key in base64. Empty means SHA-256-only updates. |
+| `curseforge.apiKey` | Optional CurseForge API key. Empty means only Modrinth appears in the player's Discover panel. |
 | `serverEntryName` | Name of the multiplayer entry (`Sky & Beyond`). |
 | `backupFolderName` | Backup folder inside the instance (`snb-backups`). |
 
 The launcher embeds this file at build time. Rebuild and release after changing it.
+
+### In-launcher catalogue (Modrinth and CurseForge)
+
+The Discover panel searches and installs mods, shaders and resource packs without leaving the launcher. Modrinth needs no configuration. CurseForge's official API requires a key:
+
+1. Create a key at <https://console.curseforge.com/> (free; it is rate limited per key).
+2. Either put it in `curseforge.apiKey` before building, or export `SNB_CURSEFORGE_API_KEY` in the build environment and leave the JSON field empty. The environment variable is compiled in and never written to the repository.
+3. Rebuild and release. The key ships inside the installer, so treat it as a rate-limit key, not a secret. Without a key the CurseForge tab is disabled and Modrinth still works.
+
+Downloads are limited to `*.modrinth.com` and `*.forgecdn.net`, and every file is verified (announced size plus SHA-1 when the provider publishes one) before it is written to `mods/`, `shaderpacks/` or `resourcepacks/`. The launcher never installs into `.minecraft`.
+
+AutoModpack stays authoritative: a mod installed from the catalogue can be removed by AutoModpack on the next synchronisation if the server's pack does not contain it. The panel warns players about this.
 
 ## 3. Publish the GitHub Pages repository
 

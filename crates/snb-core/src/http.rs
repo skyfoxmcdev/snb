@@ -122,10 +122,22 @@ impl Downloader {
         max_bytes: usize,
         timeout: Duration,
     ) -> AppResult<Vec<u8>> {
-        let response = self
-            .client
-            .get(url)
-            .timeout(timeout)
+        self.fetch_bytes_with_headers(url, &[], max_bytes, timeout)
+    }
+
+    /// Same bounded GET, with provider headers such as CurseForge's API key.
+    pub fn fetch_bytes_with_headers(
+        &self,
+        url: &str,
+        headers: &[(&str, &str)],
+        max_bytes: usize,
+        timeout: Duration,
+    ) -> AppResult<Vec<u8>> {
+        let mut request = self.client.get(url).timeout(timeout);
+        for (name, value) in headers {
+            request = request.header(*name, *value);
+        }
+        let response = request
             .send()
             .map_err(|error| network_error(url, error))?;
         let status = response.status();
@@ -161,6 +173,17 @@ impl Downloader {
         timeout: Duration,
     ) -> AppResult<String> {
         let bytes = self.fetch_bytes(url, max_bytes, timeout)?;
+        String::from_utf8(bytes).map_err(Into::into)
+    }
+
+    pub fn fetch_text_with_headers(
+        &self,
+        url: &str,
+        headers: &[(&str, &str)],
+        max_bytes: usize,
+        timeout: Duration,
+    ) -> AppResult<String> {
+        let bytes = self.fetch_bytes_with_headers(url, headers, max_bytes, timeout)?;
         String::from_utf8(bytes).map_err(Into::into)
     }
 

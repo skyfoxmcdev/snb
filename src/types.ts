@@ -65,7 +65,31 @@ export interface Bootstrap {
     automodpack: { version: string };
   };
   update: UpdateCheck;
+  catalog: CatalogProviders;
   updateRunId?: string;
+}
+
+export interface CatalogProviders {
+  modrinth: boolean;
+  curseforge: boolean;
+}
+
+export interface CatalogHit {
+  source: string;
+  projectId: string;
+  slug: string;
+  name: string;
+  author: string;
+  summary: string;
+  iconUrl?: string;
+  downloads: number;
+  kind: string;
+}
+
+export interface CatalogInstall {
+  fileName: string;
+  version: string;
+  size: number;
 }
 
 export interface StepProgress {

@@ -33,6 +33,7 @@ A single installation orchestrator runs ten idempotent steps: prepare, Java, Min
 - `minecraft`: Mojang manifest/version model, inheritance merge, rules, libraries, assets, completion marker.
 - `neoforge`: checksum-verified official installer and generated profile validation.
 - `automodpack`: bundled custom JAR installation, SHA-256 build identification, replacement of stale AutoModpack copies (enabled or disabled), optional verified download of a published JAR, protection, without touching AutoModpack config/packs.
+- `catalog`: in-launcher Modrinth (public API) and CurseForge (API key) search, resolution of the newest file matching the instance's Minecraft/NeoForge version, provider-CDN only downloads, size/SHA-1 verification and install into `mods`, `shaderpacks` or `resourcepacks`.
 - `launch`: placeholder resolution, classpath, offline profile, argument construction, process spawning.
 - `backups`: validated zip snapshots, retention, staging and transactional restore.
 - `diagnostics`: local redacted zip export.
@@ -46,6 +47,7 @@ The launcher creates an offline UUID (MD5-based Java name UUID), no Microsoft to
 ## Security model
 
 - HTTPS-only remote URLs; loopback HTTP allowed only for local tests/debug.
+- Catalogue downloads are restricted to `*.modrinth.com` and `*.forgecdn.net` and every file is size/checksum-verified before it is moved into the instance; the CurseForge key is only ever sent to `api.curseforge.com`.
 - Endpoint cannot be a literal IP, localhost or an internal suffix; remote JSON is scanned for IP literals before acceptance.
 - All remote text is length-limited and sanitised; URLs are validated; no remote command execution.
 - Path traversal protections on downloads, jars, archives, backups, assets and diagnostics.
