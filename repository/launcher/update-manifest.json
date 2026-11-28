@@ -1,20 +1,20 @@
 {
   "schemaVersion": 1,
-  "version": "0.1.8",
-  "minimumVersion": "0.1.8",
+  "version": "0.1.9",
+  "minimumVersion": "0.1.9",
   "mandatory": true,
-  "releasedAt": "2026-11-23T18:49:43Z",
+  "releasedAt": "2026-11-28T20:55:16Z",
   "notes": {
-    "en": "The launcher now ships the custom AutoModpack 1.21.1 build, replaces any older AutoModpack mod (including a copy AutoModpack updated itself) and can pick up a newly published JAR without a new launcher release. The Discord invite and the website now point to the correct places, and the redundant support shortcut was removed.",
-    "fr": "Le launcher inclut désormais la version personnalisée d'AutoModpack 1.21.1, remplace tout mod AutoModpack plus ancien (y compris une copie mise à jour par AutoModpack lui-même) et peut récupérer un nouveau JAR publié sans nouvelle version du launcher. L'invitation Discord et le site pointent maintenant aux bonnes adresses, et le raccourci support redondant a été retiré."
+    "en": "New Discover panel: search and install mods, shaders and resource packs from Modrinth without leaving the launcher, with size and checksum verification. CurseForge is also supported when the project owner configures an API key.",
+    "fr": "Nouveau panneau Découvrir : recherchez et installez des mods, shaders et packs de ressources depuis Modrinth sans quitter le launcher, avec vérification de la taille et de l'empreinte. CurseForge est aussi pris en charge lorsque le propriétaire du projet configure une clé API."
   },
   "platforms": {
     "windows-x86_64": {
-      "url": "https://github.com/skyfoxmcdev/snb/releases/download/v0.1.8/Sky-and-Beyond_0.1.8_x64-setup.exe",
-      "sha256": "cb0e18a543bc9f8df988225f1f71f8db0653aa03bec2a992e8e96ff06b40baf0",
-      "size": 23364479,
+      "url": "https://github.com/skyfoxmcdev/snb/releases/download/v0.1.9/Sky-and-Beyond_0.1.9_x64-setup.exe",
+      "sha256": "a1fb3bc294704e9c21da968dcf3ab78f4427895b8412221ecf0180dbadbdaf1d",
+      "size": 23383932,
       "signature": null,
-      "fileName": "Sky-and-Beyond_0.1.8_x64-setup.exe"
+      "fileName": "Sky-and-Beyond_0.1.9_x64-setup.exe"
     }
   }
 }
