@@ -1,20 +1,20 @@
 {
   "schemaVersion": 1,
-  "version": "0.2.1",
-  "minimumVersion": "0.2.1",
+  "version": "0.3.0",
+  "minimumVersion": "0.3.0",
   "mandatory": true,
-  "releasedAt": "2026-11-28T21:50:13.499Z",
+  "releasedAt": "2026-12-04T19:22:49Z",
   "notes": {
-    "en": "Shield panel cleanup: removed an internal technical note. Includes the 0.2.0 local integrity guard and the Modrinth-only catalogue.",
-    "fr": "Nettoyage du panneau Bouclier : suppression d'une note technique interne. Inclut le contrôle d'intégrité local et le catalogue Modrinth uniquement de la 0.2.0."
+    "en": "Discover lists every NeoForge version of a mod with the recommended build, and asks for confirmation before installing a version not declared for your game. The launcher also downloads the server's Distant Horizons map data automatically.",
+    "fr": "Découvrir affiche toutes les versions NeoForge d'un mod avec la version recommandée, et demande une confirmation avant d'installer une version non déclarée compatible avec votre jeu. Le launcher télécharge aussi automatiquement les données Distant Horizons de la carte du serveur."
   },
   "platforms": {
     "windows-x86_64": {
-      "url": "https://github.com/skyfoxmcdev/snb/releases/download/v0.2.1/Sky-and-Beyond_0.2.1_x64-setup.exe",
-      "sha256": "94990484ece936fe695ffba55080d5ce3a819b722d096a8051b493f7970eb22d",
-      "size": 23464311,
+      "url": "https://github.com/skyfoxmcdev/snb/releases/download/v0.3.0/Sky-and-Beyond_0.3.0_x64-setup.exe",
+      "sha256": "4a4ea358eae93fd5a3294ba28eaaaffd59b4574cd011ac6a9afd52dd675b0dd9",
+      "size": 23480209,
       "signature": null,
-      "fileName": "Sky-and-Beyond_0.2.1_x64-setup.exe"
+      "fileName": "Sky-and-Beyond_0.3.0_x64-setup.exe"
     }
   }
 }
