@@ -19,5 +19,12 @@
       "label": { "en": "Version", "fr": "Version" },
       "value": { "en": "Minecraft 1.21.1", "fr": "Minecraft 1.21.1" }
     }
-  ]
+  ],
+  "distantHorizons": {
+    "url": "https://skyfoxmcdev.github.io/snb/server/distant-horizons.zip",
+    "sha256": "",
+    "size": 0,
+    "folder": "Sky & Beyond",
+    "version": "2026-12"
+  }
 }

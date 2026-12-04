@@ -5,7 +5,8 @@ use std::sync::Arc;
 use serde::Serialize;
 
 use crate::automodpack::ensure_automodpack;
-use crate::config::{AutomodpackOverride, RuntimeConfig, ServerEndpoint};
+use crate::config::{AutomodpackOverride, DistantHorizonsData, RuntimeConfig, ServerEndpoint};
+use crate::distant_horizons;
 use crate::error::{AppError, UserError};
 use crate::instance::{ensure_instance, GamePaths};
 use crate::java::{ensure_java, JavaReport};
@@ -14,6 +15,7 @@ use crate::minecraft::{
     ensure_assets, ensure_client_jar, ensure_version_metadata, install_libraries,
 };
 use crate::neoforge::install_neoforge;
+use crate::http::Downloader;
 use crate::readiness::check_readiness;
 use crate::server::update_server_entry;
 use crate::settings::Settings;
@@ -79,6 +81,7 @@ const STEP_IDS: &[&str] = &[
     "automodpack",
     "instance",
     "server",
+    "distant_horizons",
     "verify",
 ];
 
@@ -201,6 +204,7 @@ pub fn install(
     paths: &GamePaths,
     settings: &mut Settings,
     endpoint: Option<&ServerEndpoint>,
+    distant_horizons_data: Option<&DistantHorizonsData>,
     mode: InstallMode,
     cancel: &AtomicBool,
     logger: &Arc<Logger>,
@@ -392,7 +396,83 @@ pub fn install(
         return fail(report, "server", AppError::new("cancelled"), paths, logger, on_update);
     }
 
-    // 10. Independent verification gates readiness.
+    // 10. Distant Horizons server LOD data. Optional content: a missing or
+    // unpublished archive is a warning, never a failed installation.
+    begin(&mut report, "distant_horizons", on_update);
+    let dh_warning = match distant_horizons_data {
+        Some(config) => match Downloader::new() {
+            Ok(downloader) => {
+                let mut dh_progress = |current: u64, total: u64| {
+                    update_progress(
+                        &mut report,
+                        "distant_horizons",
+                        current,
+                        total,
+                        0,
+                        0,
+                        "bytes",
+                        on_update,
+                    );
+                };
+                let result = distant_horizons::sync(
+                    &downloader,
+                    config,
+                    paths,
+                    cancel,
+                    logger,
+                    &mut dh_progress,
+                );
+                drop(dh_progress);
+                match result {
+                    Ok(status) => {
+                        logger.info(
+                            "distant-horizons",
+                            format!("LOD data {}", status.status),
+                        );
+                        None
+                    }
+                    Err(error) if error.code() == "cancelled" => {
+                        return fail(
+                            report,
+                            "distant_horizons",
+                            error,
+                            paths,
+                            logger,
+                            on_update,
+                        );
+                    }
+                    Err(error) => {
+                        logger.warn(
+                            "distant-horizons",
+                            format!("Server LOD data unavailable: {error}"),
+                        );
+                        Some("distant_horizons_unavailable".to_string())
+                    }
+                }
+            }
+            Err(error) => {
+                logger.warn(
+                    "distant-horizons",
+                    format!("Server LOD data unavailable: {error}"),
+                );
+                Some("distant_horizons_unavailable".to_string())
+            }
+        },
+        None => None,
+    };
+    finish(&mut report, "distant_horizons", dh_warning, on_update);
+    if cancelled(cancel) {
+        return fail(
+            report,
+            "distant_horizons",
+            AppError::new("cancelled"),
+            paths,
+            logger,
+            on_update,
+        );
+    }
+
+    // 11. Independent verification gates readiness.
     begin(&mut report, "verify", on_update);
     let readiness = check_readiness(runtime, paths, settings, endpoint);
     report.java = Some(readiness.java.clone());

@@ -68,6 +68,7 @@ export default function App() {
   const [updateError, setUpdateError] = useState<string | null>(null);
   const [updatedVersion, setUpdatedVersion] = useState<string | null>(null);
   const updateNoticeShown = useRef(false);
+  const dhSyncStarted = useRef(false);
   const [worlds, setWorlds] = useState<string[]>([]);
   const [selectedWorld, setSelectedWorld] = useState("");
   const [copied, setCopied] = useState(false);
@@ -196,6 +197,16 @@ export default function App() {
       cancelled = true;
     };
   }, [boot, mojangChecked]);
+
+  // Seed the Distant Horizons multiplayer cache with the server's published
+  // LOD data. It runs once in the background; nothing blocks the UI and a
+  // launcher without published data simply returns "unconfigured".
+  useEffect(() => {
+    if (!boot || dhSyncStarted.current) return;
+    if (!boot.remote?.server?.distantHorizons) return;
+    dhSyncStarted.current = true;
+    void invoke("sync_distant_horizons").catch(() => undefined);
+  }, [boot]);
 
   const news = useMemo(() => {
     const source = boot?.remote?.news?.items || boot?.remote?.news?.articles || [];
@@ -733,6 +744,7 @@ export default function App() {
               <CatalogPanel
                 lang={lang}
                 t={t}
+                gameVersion={boot.runtime.minecraft.version}
                 onClose={() => setCatalogOpen(false)}
                 onInstalled={(installedKind) => {
                   if (installedKind === "mod") void loadMods();

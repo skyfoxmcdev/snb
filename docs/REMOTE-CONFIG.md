@@ -31,8 +31,33 @@ Localized text accepts either a plain string (used for both languages) or an obj
 | `maintenance` | boolean | Shows a maintenance notice. |
 | `maintenanceMessage` | localized | Maintenance text. |
 | `info` | array | Optional rows: `{ "label": localized, "value": localized }`. |
+| `distantHorizons` | object | Optional Distant Horizons LOD archive of the map (see below). |
 
 The launcher pings the endpoint to display online/offline/unknown and writes the `servers.dat` entry named **Sky & Beyond**. It never auto-connects.
+
+### distantHorizons
+
+Publishes the server's pre-generated Distant Horizons LOD database so a player sees the whole map as soon as they join. The archive is downloaded and copied into the client's `Distant_Horizons_server_data/<folder>/` cache, which is where the mod reads multiplayer LOD data.
+
+```json
+"distantHorizons": {
+  "url": "https://skyfoxmcdev.github.io/snb/server/distant-horizons.zip",
+  "sha256": "",
+  "size": 0,
+  "folder": "Sky & Beyond",
+  "version": "2026-12"
+}
+```
+
+| Field | Notes |
+| --- | --- |
+| `url` | HTTPS URL of a zip whose **contents** are the server folder (`overworld/DistantHorizons.sqlite`, `DIM-1/...`). |
+| `sha256` | 64 hex characters. Empty means the launcher reads `<url>.sha256` (first token of a one-line file) next to the archive. |
+| `size` | Compressed size in bytes; `0` means it is read from the download. |
+| `folder` | Folder under `Distant_Horizons_server_data`. Empty defaults to `displayName`, which is also the multiplayer entry name. |
+| `version` | Opaque revision marker; change it to force a re-download. |
+
+Downloads are size/checksum-verified, extracted with path-traversal protection into a staging directory, and only swapped in after a complete extraction. An absent archive, invalid digest or offline network produces a warning (install step and log) and never blocks the launcher or the game.
 
 ### Contract for the owner's server-side service
 
@@ -153,6 +178,10 @@ Fields per item: `id`, `title`, `summary`, `body`, optional `imageUrl` (HTTPS), 
 ## Update manifest
 
 See [UPDATES-AND-ROLLBACK.md](UPDATES-AND-ROLLBACK.md). The shipped starter is `repository/launcher/update-manifest.json`.
+
+## Distant Horizons data
+
+The archive is fetched once per revision at startup and during installation; the `.snb/distant-horizons/installed.json` marker records the digest, revision and folder so an up-to-date client does not download it again. Publishing new LOD data only requires uploading the zip (and its `.sha256` sidecar) to the same URL, or changing `sha256`/`version` in `server.json`. The game must be closed while the cache is replaced; the startup sync is skipped while Minecraft runs.
 
 ## Caching and failure behavior
 

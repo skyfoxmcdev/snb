@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "latestVersion": "0.2.1",
-  "minimumVersion": "0.2.1",
+  "latestVersion": "0.3.0",
+  "minimumVersion": "0.3.0",
   "notes": {
-    "en": "New Shield: a local integrity guard that detects known cheat mods, X-Ray resource packs, tampered files and unsafe launch arguments before playing. The Discover catalogue is now Modrinth-only.",
-    "fr": "Nouveau Bouclier : un contrôle d'intégrité local qui détecte les mods de triche connus, les packs X-Ray, les fichiers altérés et les arguments de lancement dangereux avant de jouer. Le catalogue Découvrir utilise désormais uniquement Modrinth."
+    "en": "Discover now lists every NeoForge version of a mod, highlights the recommended build, and asks for confirmation before installing a version that is not declared for your game. The launcher also downloads the server's Distant Horizons map data automatically.",
+    "fr": "Découvrir affiche désormais toutes les versions NeoForge d'un mod, met en avant la version recommandée et demande une confirmation avant d'installer une version non déclarée compatible avec votre jeu. Le launcher télécharge aussi automatiquement les données Distant Horizons de la carte du serveur."
   },
   "anticheat": {
     "rulesVersion": "2026.11",

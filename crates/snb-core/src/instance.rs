@@ -27,6 +27,9 @@ pub struct GamePaths {
     pub saves: PathBuf,
     pub resourcepacks: PathBuf,
     pub shaderpacks: PathBuf,
+    /// Distant Horizons multiplayer LOD cache root. The mod owns the layout;
+    /// the launcher only seeds `<root>/Distant_Horizons_server_data/<server>/`.
+    pub distant_horizons: PathBuf,
     pub backups: PathBuf,
     pub logs: PathBuf,
     pub managed: PathBuf,
@@ -48,6 +51,7 @@ impl GamePaths {
             saves: root.join("saves"),
             resourcepacks: root.join("resourcepacks"),
             shaderpacks: root.join("shaderpacks"),
+            distant_horizons: root.join(crate::distant_horizons::DATA_FOLDER),
             backups: root.join(&runtime.backup_folder_name),
             logs: root.join("logs"),
             managed: root.join(".snb"),

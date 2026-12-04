@@ -14,10 +14,11 @@ use snb_core::anticheat::{
 };
 use snb_core::automodpack::ensure_automodpack;
 use snb_core::backups::{create_backup, list_backups, restore_backup};
-use snb_core::catalog::{self, CatalogHit};
+use snb_core::catalog::{self, CatalogHit, CatalogVersion};
 use snb_core::config::{AutomodpackOverride, RuntimeConfig};
 use snb_core::http::Downloader;
 use snb_core::diagnostics::create_diagnostics_archive;
+use snb_core::distant_horizons::{self, DistantHorizonsSync};
 use snb_core::error::{AppError, UserError};
 use snb_core::instance::GamePaths;
 use snb_core::installer::{install, InstallMode, InstallReport};
@@ -47,6 +48,7 @@ struct AppState {
     game_running: Arc<AtomicBool>,
     installing: Arc<AtomicBool>,
     install_cancel: Arc<AtomicBool>,
+    dh_syncing: Arc<AtomicBool>,
     update_run_id: Option<String>,
 }
 
@@ -91,6 +93,7 @@ struct CatalogInstall {
     file_name: String,
     version: String,
     size: u64,
+    compatible: bool,
 }
 
 #[derive(Serialize)]
@@ -329,6 +332,11 @@ async fn install_game(app: AppHandle, state: State<'_, AppState>, repair: bool) 
         .lock()
         .ok()
         .and_then(|remote| remote.launcher.automodpack.clone());
+    let distant_horizons_data = state
+        .remote
+        .lock()
+        .ok()
+        .and_then(|remote| remote.server.distant_horizons.clone());
     let emit_handle = app.clone();
     let (result, working) = tauri::async_runtime::spawn_blocking(move || {
         let report = install(
@@ -338,6 +346,7 @@ async fn install_game(app: AppHandle, state: State<'_, AppState>, repair: bool) 
             &paths,
             &mut working,
             endpoint.as_ref(),
+            distant_horizons_data.as_ref(),
             if repair { InstallMode::Repair } else { InstallMode::Install },
             &cancel,
             &logger,
@@ -841,8 +850,66 @@ async fn anticheat_export(state: State<'_, AppState>) -> Result<Option<String>, 
     .map_err(|error| UserError::with_detail("guard_failed", error.to_string()))?
 }
 
-/// Search Modrinth for this instance's Minecraft version and NeoForge loader.
-/// Results are read-only; nothing is written until the player installs one.
+/// Download the server's published Distant Horizons LOD data into the
+/// multiplayer cache. Runs silently in the background at startup and returns
+/// "unconfigured" when the owner has not published an archive yet.
+#[tauri::command]
+async fn sync_distant_horizons(state: State<'_, AppState>) -> Result<DistantHorizonsSync, UserError> {
+    if state.game_running.load(Ordering::Relaxed) {
+        return Err(UserError::new("game_running"));
+    }
+    let Some(config) = state
+        .remote
+        .lock()
+        .ok()
+        .and_then(|remote| remote.server.distant_horizons.clone())
+    else {
+        return Ok(DistantHorizonsSync::unconfigured());
+    };
+    if state
+        .dh_syncing
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .is_err()
+    {
+        return Ok(DistantHorizonsSync::busy(
+            config.folder.clone(),
+            config.version.clone(),
+        ));
+    }
+    let settings = current_settings(&state);
+    let paths = game_paths(&state, &settings);
+    let logger = state.logger.clone();
+    let syncing = state.dh_syncing.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        let outcome = Downloader::new()
+            .and_then(|downloader| {
+                let cancel = AtomicBool::new(false);
+                distant_horizons::sync(
+                    &downloader,
+                    &config,
+                    &paths,
+                    &cancel,
+                    &logger,
+                    &mut |_, _| {},
+                )
+            })
+            .map_err(user);
+        syncing.store(false, Ordering::SeqCst);
+        outcome
+    })
+    .await;
+    match result {
+        Ok(inner) => inner,
+        Err(error) => {
+            state.dh_syncing.store(false, Ordering::SeqCst);
+            Err(UserError::with_detail("catalog_failed", error.to_string()))
+        }
+    }
+}
+
+/// Search Modrinth for this instance's NeoForge loader. Mods are searched
+/// across every Minecraft version; compatibility is reported per result and
+/// per version so the player can decide with full information.
 #[tauri::command]
 async fn search_catalog(
     state: State<'_, AppState>,
@@ -866,13 +933,39 @@ async fn search_catalog(
     .map_err(|error| UserError::with_detail("catalog_failed", error.to_string()))?
 }
 
-/// Install the newest matching file of a catalog project into the dedicated
-/// instance, without leaving the launcher.
+/// Every published build of a catalogue project, newest first, with the
+/// recommended build and the compatibility of each entry.
+#[tauri::command]
+async fn catalog_versions(
+    state: State<'_, AppState>,
+    kind: String,
+    project_id: String,
+) -> Result<Vec<CatalogVersion>, UserError> {
+    let runtime = state.runtime.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let downloader = Downloader::new().map_err(user)?;
+        catalog::list_versions(
+            &downloader,
+            &kind,
+            &project_id,
+            &runtime.minecraft.version,
+        )
+        .map_err(user)
+    })
+    .await
+    .map_err(|error| UserError::with_detail("catalog_failed", error.to_string()))?
+}
+
+/// Install one build of a catalog project into the dedicated instance. A build
+/// that does not declare this Minecraft version is refused unless the player
+/// explicitly confirmed the compatibility warning.
 #[tauri::command]
 async fn install_catalog_item(
     state: State<'_, AppState>,
     kind: String,
     project_id: String,
+    version_id: Option<String>,
+    allow_incompatible: Option<bool>,
 ) -> Result<CatalogInstall, UserError> {
     if state.installing.load(Ordering::Relaxed) {
         return Err(UserError::new("installation_in_progress"));
@@ -896,8 +989,10 @@ async fn install_catalog_item(
             &downloader,
             &kind,
             &project_id,
+            version_id.as_deref(),
             &destination,
             &game_version,
+            allow_incompatible.unwrap_or(false),
             &cancel,
             &mut |_, _| {},
         )
@@ -918,6 +1013,7 @@ async fn install_catalog_item(
         file_name: installed.file_name,
         version: installed.version,
         size: installed.size,
+        compatible: installed.compatible,
     })
 }
 
@@ -1385,6 +1481,7 @@ fn main() {
                 game_running: Arc::new(AtomicBool::new(false)),
                 installing: Arc::new(AtomicBool::new(false)),
                 install_cancel: Arc::new(AtomicBool::new(false)),
+                dh_syncing: Arc::new(AtomicBool::new(false)),
                 update_run_id,
             });
             // The windows are declared with `create: false` in tauri.conf.json and
@@ -1430,7 +1527,9 @@ fn main() {
             anticheat_restore,
             anticheat_export,
             search_catalog,
+            catalog_versions,
             install_catalog_item,
+            sync_distant_horizons,
             list_mods,
             add_mod_paths,
             pick_and_add_mods,

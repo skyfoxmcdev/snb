@@ -18,6 +18,7 @@
 | Minecraft/NeoForge libraries/assets | `<instance>/versions`, `libraries`, `assets` |
 | Launcher-managed marker/cache | `<instance>/.snb` |
 | Guard reports/history, install ledger, quarantine | `<instance>/.snb/guard`, `.snb/mod-ledger.json`, `.snb/quarantine` |
+| Distant Horizons multiplayer LOD cache | `<instance>/Distant_Horizons_server_data/<server>` |
 
 The vanilla `.minecraft` directory is explicitly rejected as an instance directory during settings validation.
 
@@ -34,7 +35,8 @@ A single installation orchestrator runs ten idempotent steps: prepare, Java, Min
 - `minecraft`: Mojang manifest/version model, inheritance merge, rules, libraries, assets, completion marker.
 - `neoforge`: checksum-verified official installer and generated profile validation.
 - `automodpack`: bundled custom JAR installation, SHA-256 build identification, replacement of stale AutoModpack copies (enabled or disabled), optional verified download of a published JAR, protection, without touching AutoModpack config/packs.
-- `catalog`: in-launcher Modrinth search, resolution of the newest file matching the instance's Minecraft/NeoForge version, Modrinth-CDN only downloads, size/SHA-1 verification and install into `mods`, `shaderpacks` or `resourcepacks`.
+- `catalog`: in-launcher Modrinth search across every NeoForge version of a project, per-project version list with the recommended build, explicit confirmation before a version not declared for this Minecraft version is installed, Modrinth-CDN only downloads, size/SHA-1 verification and install into `mods`, `shaderpacks` or `resourcepacks`.
+- `distant_horizons`: verified download of the server's published LOD archive, path-safe zip extraction into staging and swap into `Distant_Horizons_server_data/<server>`, with a digest/revision marker so unchanged data is not downloaded again.
 - `anticheat`: client integrity guard. Curated cheat signatures (name tokens, mod ids, class packages), SHA-256 bans, nested-JAR inspection, resource-pack PNG alpha analysis, launch-argument checks, install ledger, severity policy (monitor/block/quarantine), report history, quarantine and restore, plus a mods-folder watcher while the game runs. It only reads the instance directory and never uploads.
 - `launch`: placeholder resolution, classpath, offline profile, argument construction, process spawning.
 - `backups`: validated zip snapshots, retention, staging and transactional restore.

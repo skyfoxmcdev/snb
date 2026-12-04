@@ -40,6 +40,18 @@ The Discover panel searches and installs mods, shaders and resource packs withou
 
 AutoModpack stays authoritative: a mod installed from the catalogue can be removed by AutoModpack on the next synchronisation if the server's pack does not contain it. The panel warns players about this.
 
+Mods are listed across **every NeoForge version** of a project, not only builds published for Minecraft 1.21.1. Each row shows the versions it declares and the version picker highlights the recommended build (newest compatible release). Installing a build that does not declare this Minecraft version requires the player to confirm a warning: the launcher refuses the install otherwise. Shaders and resource packs keep a game-version filter.
+
+### Publishing the map's Distant Horizons data
+
+Distant Horizons stores pre-generated LODs on the server in its world folder (`world/data/DistantHorizons.sqlite`, `world/DIM-1/data/…`, `world/DIM1/data/…`; copy any `-wal`/`-shm` files with them). To let every player see the full map immediately:
+
+1. Stop the server (or copy a consistent snapshot), then zip **the contents** of one dimension layout so the archive root contains `overworld/DistantHorizons.sqlite` (and `DIM-1/…`, `DIM1/…` as needed). Use the same layout the client's `Distant_Horizons_server_data/<server>/` folder uses.
+2. Upload the zip to `repository/server/distant-horizons.zip` and publish a one-line `repository/server/distant-horizons.zip.sha256` containing the SHA-256 hex digest (optionally followed by the file name).
+3. Leave `distantHorizons` in `repository/config/server.json` as shipped, or set `sha256`/`size` explicitly there. `folder` must match the multiplayer entry name (`Sky & Beyond`). Bump `version` whenever the archive changes if you set an explicit digest.
+
+The launcher downloads and verifies the archive at startup and during installation, then copies it into `Distant_Horizons_server_data/`. Nothing is downloaded while Minecraft is running, and a missing/invalid archive only logs a warning.
+
 ### Shield (client integrity guard)
 
 The Shield scans the dedicated instance before every launch and every 8 seconds while the game runs. It combines several layers:

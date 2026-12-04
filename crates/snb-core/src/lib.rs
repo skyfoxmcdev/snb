@@ -4,6 +4,7 @@ pub mod backups;
 pub mod catalog;
 pub mod config;
 pub mod diagnostics;
+pub mod distant_horizons;
 pub mod error;
 pub mod http;
 pub mod instance;
@@ -24,8 +25,8 @@ pub mod util;
 mod test_support;
 
 pub use config::{
-    Appearance, GuardRemoteRules, LauncherInfo, LightThemeColors, LocalizedText, NewsFeed,
-    RuntimeConfig, ServerConfig, ServerEndpoint, ThemeColors,
+    Appearance, DistantHorizonsData, GuardRemoteRules, LauncherInfo, LightThemeColors,
+    LocalizedText, NewsFeed, RuntimeConfig, ServerConfig, ServerEndpoint, ThemeColors,
 };
 pub use error::{AppError, AppResult, UserError};
 pub use automodpack::AutomodpackStatus;

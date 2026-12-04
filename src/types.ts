@@ -77,12 +77,28 @@ export interface CatalogHit {
   iconUrl?: string;
   downloads: number;
   kind: string;
+  gameVersions: string[];
+  compatible: boolean;
+}
+
+export interface CatalogVersion {
+  id: string;
+  versionNumber: string;
+  name: string;
+  channel: string;
+  gameVersions: string[];
+  loaders: string[];
+  published: string;
+  downloads: number;
+  compatible: boolean;
+  recommended: boolean;
 }
 
 export interface CatalogInstall {
   fileName: string;
   version: string;
   size: number;
+  compatible: boolean;
 }
 
 export type GuardSeverity = "low" | "medium" | "high" | "critical";

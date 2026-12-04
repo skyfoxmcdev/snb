@@ -200,6 +200,63 @@ pub struct ServerConfig {
     pub maintenance: bool,
     pub maintenance_message: LocalizedText,
     pub info: Vec<ServerInfoRow>,
+    /// Optional published Distant Horizons LOD archive of the server's map.
+    pub distant_horizons: Option<DistantHorizonsData>,
+}
+
+/// Published Distant Horizons LOD archive of the server's map.
+///
+/// The launcher downloads the verified archive once per revision and copies it
+/// into the client's multiplayer LOD cache (`Distant_Horizons_server_data`), so
+/// the whole map is visible immediately instead of being regenerated locally.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct DistantHorizonsData {
+    pub url: String,
+    pub sha256: String,
+    pub size: u64,
+    /// Folder under `Distant_Horizons_server_data`; defaults to the server
+    /// display name, which is also the multiplayer entry the launcher writes.
+    pub folder: String,
+    /// Opaque revision marker: publishing a new value re-downloads the data.
+    pub version: String,
+}
+
+impl DistantHorizonsData {
+    pub(crate) fn validated(self) -> Option<Self> {
+        let url = clean_https_url(Some(self.url))?;
+        let sha256 = self.sha256.trim().to_ascii_lowercase();
+        // An empty digest means the digest is published next to the archive as
+        // `<url>.sha256`, so the owner can replace the map data without
+        // editing this file. A present digest must be a real SHA-256.
+        if !sha256.is_empty()
+            && (sha256.len() != 64 || !sha256.chars().all(|c| c.is_ascii_hexdigit()))
+        {
+            return None;
+        }
+        // A LOD archive is large but never unbounded: reject sizes that could
+        // only come from a tampered configuration. 0 means "read from the
+        // download response".
+        if self.size > 8 * 1024 * 1024 * 1024 {
+            return None;
+        }
+        let folder = sanitize_file_name(&self.folder).ok()?;
+        if folder.starts_with('.') {
+            return None;
+        }
+        let version = truncate_chars(&self.version, 40);
+        Some(Self {
+            url,
+            sha256,
+            size: self.size,
+            folder,
+            version: if version.is_empty() {
+                "published".to_string()
+            } else {
+                version
+            },
+        })
+    }
 }
 
 impl Default for ServerConfig {
@@ -212,6 +269,7 @@ impl Default for ServerConfig {
             maintenance: false,
             maintenance_message: LocalizedText::default(),
             info: Vec::new(),
+            distant_horizons: None,
         }
     }
 }
@@ -238,6 +296,12 @@ impl ServerConfig {
         self.info.retain(|row| !row.label.is_empty());
         if let Some(endpoint) = self.endpoint.take() {
             self.endpoint = Some(ServerEndpoint::parse(&endpoint.host, endpoint.port)?);
+        }
+        if let Some(mut data) = self.distant_horizons.take() {
+            if data.folder.trim().is_empty() {
+                data.folder = sanitize_file_name(&self.display_name).unwrap_or_default();
+            }
+            self.distant_horizons = data.validated();
         }
         Ok(self)
     }
