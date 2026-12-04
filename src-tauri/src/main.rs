@@ -332,13 +332,24 @@ async fn install_game(app: AppHandle, state: State<'_, AppState>, repair: bool) 
         .lock()
         .ok()
         .and_then(|remote| remote.launcher.automodpack.clone());
-    let distant_horizons_data = state
-        .remote
-        .lock()
-        .ok()
-        .and_then(|remote| remote.server.distant_horizons.clone());
+    // The installation owns the Distant Horizons cache while it runs, so the
+    // startup sync cannot download the same archive concurrently. If that sync
+    // is already running, the installer leaves the data to it.
+    let owns_dh_sync = state
+        .dh_syncing
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .is_ok();
+    let distant_horizons_data = if owns_dh_sync {
+        state
+            .remote
+            .lock()
+            .ok()
+            .and_then(|remote| remote.server.distant_horizons.clone())
+    } else {
+        None
+    };
     let emit_handle = app.clone();
-    let (result, working) = tauri::async_runtime::spawn_blocking(move || {
+    let installed = tauri::async_runtime::spawn_blocking(move || {
         let report = install(
             &runtime,
             published_automodpack.as_ref(),
@@ -356,8 +367,12 @@ async fn install_game(app: AppHandle, state: State<'_, AppState>, repair: bool) 
         );
         (report, working)
     })
-    .await
-    .map_err(|error| UserError::with_detail("installation_failed", error.to_string()))?;
+    .await;
+    if owns_dh_sync {
+        state.dh_syncing.store(false, Ordering::SeqCst);
+    }
+    let (result, working) = installed
+        .map_err(|error| UserError::with_detail("installation_failed", error.to_string()))?;
     // The install only owns the detected Java path: writing its whole start-up
     // snapshot back would undo preferences changed while it was running.
     let merged = {
@@ -857,6 +872,15 @@ async fn anticheat_export(state: State<'_, AppState>) -> Result<Option<String>, 
 async fn sync_distant_horizons(state: State<'_, AppState>) -> Result<DistantHorizonsSync, UserError> {
     if state.game_running.load(Ordering::Relaxed) {
         return Err(UserError::new("game_running"));
+    }
+    if state.installing.load(Ordering::Relaxed) {
+        return Ok(DistantHorizonsSync {
+            status: "busy".to_string(),
+            version: String::new(),
+            folder: String::new(),
+            files: 0,
+            bytes: 0,
+        });
     }
     let Some(config) = state
         .remote

@@ -258,6 +258,37 @@ fn remove_dir(path: &Path) {
     }
 }
 
+/// A crashed or cancelled run leaves a per-run archive or staging directory
+/// behind. Remove those older than two hours so the cache cannot grow without
+/// bound; a run younger than that may still be active in another thread.
+fn cleanup_stale(state: &Path) {
+    let Ok(entries) = fs::read_dir(state) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        if !(name.starts_with("staging-") || name.starts_with("archive-")) {
+            continue;
+        }
+        let old = entry
+            .metadata()
+            .and_then(|metadata| metadata.modified())
+            .ok()
+            .and_then(|modified| std::time::SystemTime::now().duration_since(modified).ok())
+            .map(|age| age > Duration::from_secs(2 * 60 * 60))
+            .unwrap_or(false);
+        if !old {
+            continue;
+        }
+        let path = entry.path();
+        if path.is_dir() {
+            let _ = fs::remove_dir_all(&path);
+        } else {
+            let _ = fs::remove_file(&path);
+        }
+    }
+}
+
 /// Download and install the published LOD archive when it changed.
 ///
 /// The operation is idempotent: the marker records the archive digest, version
@@ -289,8 +320,11 @@ pub fn sync(
     }
     let state = state_dir(paths);
     fs::create_dir_all(&state)?;
-    let archive = state.join("archive.zip");
-    let _ = fs::remove_file(&archive);
+    cleanup_stale(&state);
+    // Per-run names: the startup sync and an installation can overlap, and two
+    // writers must never share an archive or a staging directory.
+    let run = format!("{}-{}", std::process::id(), now_ms());
+    let archive = state.join(format!("archive-{run}.zip"));
     downloader.download(
         &config.url,
         &archive,
@@ -299,8 +333,7 @@ pub fn sync(
         cancel,
     )?;
 
-    let staging = state.join("staging");
-    remove_dir(&staging);
+    let staging = state.join(format!("staging-{run}"));
     fs::create_dir_all(&staging)?;
     let extracted = extract(&archive, &staging);
     let _ = fs::remove_file(&archive);
@@ -445,7 +478,7 @@ mod tests {
         let target = target_dir(&paths, "Sky & Beyond").unwrap();
         fs::create_dir_all(target.join("overworld")).unwrap();
         fs::write(target.join("overworld/DistantHorizons.sqlite"), b"old").unwrap();
-        let staging = state_dir(&paths).join("staging");
+        let staging = state_dir(&paths).join("staging-test");
         fs::create_dir_all(staging.join("overworld")).unwrap();
         fs::write(staging.join("overworld/DistantHorizons.sqlite"), b"new").unwrap();
         replace(&target, &staging).unwrap();
