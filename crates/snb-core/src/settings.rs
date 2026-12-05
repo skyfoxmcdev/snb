@@ -270,7 +270,9 @@ mod tests {
         settings.max_memory_mb = 16_384;
         settings.normalize_loaded(8_192);
         assert_eq!(settings.max_memory_mb, 8_192);
-        assert!(settings.game_dir.ends_with(".skyandbeyond"));
+        // The recommended directory is platform-specific (macOS keeps player
+        // data under Application Support), so compare with the same source.
+        assert_eq!(PathBuf::from(&settings.game_dir), default_game_dir());
     }
 
     #[test]
