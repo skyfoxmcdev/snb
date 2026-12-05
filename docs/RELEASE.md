@@ -10,7 +10,7 @@ npm run sidecar
 cargo check --workspace
 ```
 
-`npm run sidecar` builds `snb-updater` and copies it to `src-tauri/binaries/snb-updater-<rust-host-triple>[.exe]`. Tauri requires this file before bundling. On macOS, `npm run sidecar:universal` builds both architectures and merges them with `lipo` into `snb-updater-universal-apple-darwin`, which is the name a universal Tauri build expects.
+`npm run sidecar` builds `snb-updater` and copies it to `src-tauri/binaries/snb-updater-<rust-host-triple>[.exe]`. Tauri requires this file before bundling. On macOS, `npm run sidecar:universal` builds both architectures, writes `snb-updater-aarch64-apple-darwin` and `snb-updater-x86_64-apple-darwin` (each universal build pass resolves the sidecar by its own triple) and merges them with `lipo` into `snb-updater-universal-apple-darwin` for the bundling pass. All three names are required.
 
 ## Desktop development
 

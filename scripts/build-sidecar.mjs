@@ -10,30 +10,31 @@ const destinationDir = join("src-tauri", "binaries");
 mkdirSync(destinationDir, { recursive: true });
 
 if (process.argv.includes("--universal")) {
-  // A universal Tauri build needs a universal sidecar named after the
-  // universal-apple-darwin target triple. lipo merges both host builds.
+  // `tauri build --target universal-apple-darwin` compiles the app once per
+  // architecture before it merges the two bundles. Every one of those passes
+  // resolves the sidecar by its own target triple, and the merge pass asks for
+  // the lipo-combined file under the universal triple. All three names must
+  // exist, or the bundle fails with "resource path ... doesn't exist".
   if (process.platform !== "darwin") {
     throw new Error("A universal sidecar can only be built on macOS.");
   }
   const targets = ["aarch64-apple-darwin", "x86_64-apple-darwin"];
+  const built = [];
   for (const target of targets) {
     execFileSync(
       "cargo",
       ["build", "--release", "-p", "snb-updater", "--target", target],
       { stdio: "inherit" },
     );
+    const binary = join("target", target, "release", "snb-updater");
+    copyFileSync(binary, join(destinationDir, `snb-updater-${target}`));
+    built.push(binary);
   }
   const destination = join(destinationDir, "snb-updater-universal-apple-darwin");
-  execFileSync(
-    "lipo",
-    [
-      "-create",
-      "-output",
-      destination,
-      ...targets.map((target) => join("target", target, "release", "snb-updater")),
-    ],
-    { stdio: "inherit" },
-  );
+  execFileSync("lipo", ["-create", "-output", destination, ...built], {
+    stdio: "inherit",
+  });
+  console.log(`Per-architecture sidecars: snb-updater-{${targets.join(",")}}`);
   console.log(`Universal sidecar ready: ${destination}`);
 } else {
   execFileSync("cargo", ["build", "--release", "-p", "snb-updater"], { stdio: "inherit" });
