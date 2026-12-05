@@ -76,7 +76,12 @@ Checked on a Windows host (Rust 1.96, Node 18) after the macOS support was added
 - `npm run build` — TypeScript and Vite production build succeeded.
 - `cargo check --workspace` — succeeded.
 
-Not claimed as tested: a full real Minecraft launch, a live Playit connection, a real GitHub Pages deployment, an installed Windows build, and **any macOS bundle**. The `.app`/`.dmg` and the bundle-swap update can only be built and run on a Mac: `.github/workflows/release-macos.yml` builds and verifies them, `.github/workflows/ci.yml` compiles the macOS launcher on every push, and the macOS checklist in [docs/RELEASE.md](docs/RELEASE.md) must be run on real hardware. The updater helper's macOS staging and swap code is compiled and unit-tested on every host, and the new macOS CI job compiles the macOS-only `snb-core` code and the launcher there; Gatekeeper behaviour, the DMG mount/swap and a real launch were not executed here.
+Also run on GitHub's macOS runners (`macos-15`):
+
+- `.github/workflows/ci.yml` — 127 core tests and 8 updater tests passed, `npm run sidecar` built the sidecar, and `cargo check -p sky-and-beyond-launcher` compiled the macOS launcher.
+- `.github/workflows/release-macos.yml` — built the universal `.dmg` (about 50 MB) and passed its verification step: `Sky & Beyond.app` with a working executable, the `snb-updater` sidecar in `Contents/MacOS`, `arm64` + `x86_64` in both binaries, and `LSMinimumSystemVersion` set.
+
+Not claimed as tested: a full real Minecraft launch, a live Playit connection, a real GitHub Pages deployment, an installed Windows build, and **a launched macOS app**. The `.dmg` is built and structurally verified by CI, but first launch, Gatekeeper, the in-app `.app` swap and a real Minecraft launch on a Mac have not been executed anywhere yet; run the macOS checklist in [docs/RELEASE.md](docs/RELEASE.md) on real hardware. The updater's bundle swap, backup and rollback now run as a unit test on every host (through a plain tree copy instead of `ditto`), so the swap order and rollback are exercised, but `ditto` itself is not.
 
 ## License
 

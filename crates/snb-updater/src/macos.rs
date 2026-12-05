@@ -95,6 +95,23 @@ fn run(program: &str, args: &[&OsStr]) -> Result<(), String> {
 
 /// `ditto` is Apple's documented way to copy a bundle: it preserves the
 /// resource forks and extended attributes a plain recursive copy drops.
+#[cfg(target_os = "macos")]
+fn copy_bundle(source: &Path, destination: &Path) -> Result<(), String> {
+    run(
+        "/usr/bin/ditto",
+        &[source.as_os_str(), destination.as_os_str()],
+    )
+}
+
+/// Every other host copies the tree directly. The swap, backup and rollback
+/// logic is identical everywhere, so the normal test run exercises it without
+/// a Mac; only the copy primitive differs.
+#[cfg(not(target_os = "macos"))]
+fn copy_bundle(source: &Path, destination: &Path) -> Result<(), String> {
+    copy_tree(source, destination).map_err(|error| format!("copy failed: {error}"))
+}
+
+/// Copies a bundle, replacing whatever is at `destination`.
 fn ditto(source: &Path, destination: &Path) -> Result<(), String> {
     if destination.exists() {
         fs::remove_dir_all(destination)
@@ -103,10 +120,7 @@ fn ditto(source: &Path, destination: &Path) -> Result<(), String> {
                 format!("could not clear {}: {error}", destination.display())
             })?;
     }
-    run(
-        "/usr/bin/ditto",
-        &[source.as_os_str(), destination.as_os_str()],
-    )
+    copy_bundle(source, destination)
 }
 
 /// Unpacks the verified update into `work` and returns the staged `.app`.
@@ -232,6 +246,9 @@ fn offer_manual_install(installer: &Path) {
     if let Some(name) = installer.file_name().and_then(|name| name.to_str()) {
         if let Some(original) = name.strip_suffix(".verified") {
             let copy = std::env::temp_dir().join(original);
+            // Replace the previous copy instead of leaking one 50 MB disk
+            // image every time a player retries a failed update.
+            let _ = fs::remove_file(&copy);
             if fs::copy(installer, &copy).is_ok() {
                 target = copy;
             }

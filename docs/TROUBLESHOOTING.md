@@ -76,8 +76,10 @@ An unsigned installer can show SmartScreen. Code-sign releases with an Authentic
 ## macOS “app is damaged” or “cannot be opened”
 
 The macOS build is unsigned by default. Move `Sky & Beyond.app` into `/Applications`,
-then right-click it and choose **Open** once (or use System Settings → Privacy &
-Security → **Open Anyway**). Do not disable Gatekeeper globally. If the message
+then try to launch it once and allow it in System Settings → Privacy & Security →
+**Open Anyway**. macOS 15 removed the Control-click → **Open** shortcut for
+downloaded apps, so the System Settings flow is the reliable one. Do not disable
+Gatekeeper globally. If the message
 says the app is damaged after a manual copy, re-download the disk image and drag
 the app out again instead of running it from inside the mounted image.
 

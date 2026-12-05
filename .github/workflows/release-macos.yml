@@ -17,6 +17,30 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+      # The disk image is named from package.json, the bundle version comes from
+      # tauri.conf.json, and the update health check compares the Cargo version.
+      # If they drift, the helper rejects the new launcher's health marker and
+      # every update rolls back to the previous build.
+      - name: Versions agree
+        run: |
+          python3 - <<'PY'
+          import json, re
+          pkg = json.load(open("package.json"))["version"]
+          tauri = json.load(open("src-tauri/tauri.conf.json"))["version"]
+          match = re.search(
+              r'\[workspace\.package\][^[]*?version\s*=\s*"([^"]+)"',
+              open("Cargo.toml").read(),
+              re.S,
+          )
+          if not match:
+              raise SystemExit("could not read the workspace version from Cargo.toml")
+          cargo = match.group(1)
+          if not pkg == tauri == cargo:
+              raise SystemExit(
+                  f"version mismatch: package.json={pkg} tauri.conf.json={tauri} Cargo.toml={cargo}"
+              )
+          print(f"Version {pkg} is consistent across package.json, tauri.conf.json and Cargo.toml")
+          PY
       - uses: actions/setup-node@v4
         with:
           node-version: 20
@@ -71,6 +95,11 @@ jobs:
             echo "$archs" | grep -q arm64
             echo "$archs" | grep -q x86_64
           done
+          if codesign --verify --deep --strict "$app" >/dev/null 2>&1; then
+            echo "signature: present (confirm notarization with spctl on a Mac)"
+          else
+            echo "::warning title=Unsigned DMG::This build is unsigned, so macOS 15 players must allow it in System Settings > Privacy & Security on first launch."
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: sky-and-beyond-macos-dmg

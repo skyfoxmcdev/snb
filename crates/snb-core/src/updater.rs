@@ -286,6 +286,18 @@ pub fn verify_signature(
         .map_err(|_| AppError::new("update_signature_invalid"))
 }
 
+/// Extensions an update package may have on the running platform. A manifest
+/// entry published for another platform is rejected before the download, so a
+/// Mac never fetches a Windows installer (or the reverse) only to fail later.
+fn artifact_extension_allowed(file_name: &str, os: &str) -> bool {
+    let lower = file_name.to_ascii_lowercase();
+    match os {
+        "macos" => lower.ends_with(".dmg"),
+        "windows" => lower.ends_with(".exe") || lower.ends_with(".msi"),
+        _ => lower.ends_with(".deb"),
+    }
+}
+
 /// Downloads and verifies the installer, leaving it in a staging directory. The
 /// active installation is untouched until the external helper takes over.
 pub fn download_update(
@@ -298,11 +310,7 @@ pub fn download_update(
 ) -> AppResult<PathBuf> {
     fs::create_dir_all(updates_dir)?;
     let file_name = sanitize_file_name(&decision.artifact.file_name)?;
-    if !(file_name.to_ascii_lowercase().ends_with(".exe")
-        || file_name.to_ascii_lowercase().ends_with(".msi")
-        || file_name.to_ascii_lowercase().ends_with(".deb")
-        || file_name.to_ascii_lowercase().ends_with(".dmg"))
-    {
+    if !artifact_extension_allowed(&file_name, std::env::consts::OS) {
         return Err(AppError::new("update_manifest_invalid"));
     }
     let staged = updates_dir.join(format!("{}.verified", file_name));
@@ -468,6 +476,18 @@ mod tests {
         );
         assert!(decision.required);
         assert!(evaluate(Ok(None), "windows-x86_64").decision.is_none());
+    }
+
+    #[test]
+    fn update_packages_match_the_running_platform() {
+        assert!(artifact_extension_allowed("Sky-and-Beyond_0.4.0_universal.dmg", "macos"));
+        assert!(!artifact_extension_allowed("setup.exe", "macos"));
+        assert!(!artifact_extension_allowed("Sky-and-Beyond.app.tar.gz", "macos"));
+        assert!(artifact_extension_allowed("setup.exe", "windows"));
+        assert!(artifact_extension_allowed("launcher.msi", "windows"));
+        assert!(!artifact_extension_allowed("Sky-and-Beyond.dmg", "windows"));
+        assert!(artifact_extension_allowed("launcher.deb", "linux"));
+        assert!(!artifact_extension_allowed("setup.exe", "linux"));
     }
 
     #[test]

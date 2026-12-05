@@ -53,9 +53,12 @@ Output: `target/universal-apple-darwin/release/bundle/dmg/*.dmg`. The disk image
 `Sky & Beyond.app` and an Applications shortcut; players drag the app into
 `/Applications`.
 
-The build is unsigned by default, so Gatekeeper requires right-click → **Open**
-on first launch. To sign and notarize, provide a Developer ID Application
-certificate in the build environment and set **all** of:
+The build is unsigned by default. macOS 15 removed the Control-click → **Open**
+bypass for downloaded apps, so players have to launch it once and allow it in
+System Settings → Privacy & Security → **Open Anyway** (older releases may still
+show the right-click prompt). Signing and notarizing removes that step; to do it,
+provide a Developer ID Application certificate in the build environment and set
+**all** of:
 
 - `APPLE_CERTIFICATE` (base64 `.p12`) and `APPLE_CERTIFICATE_PASSWORD`
 - `APPLE_SIGNING_IDENTITY` (`Developer ID Application: … (TEAMID)`)

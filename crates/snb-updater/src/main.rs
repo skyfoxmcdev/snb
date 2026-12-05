@@ -420,6 +420,51 @@ mod tests {
     }
 
     #[test]
+    fn swaps_a_bundle_and_restores_the_previous_copy() {
+        let dir = tempfile::tempdir().unwrap();
+        let install = dir.path().join("Applications");
+        let backup_dir = dir.path().join("backups");
+        let bundle = install.join("Sky & Beyond.app");
+        fs::create_dir_all(bundle.join("Contents/MacOS")).unwrap();
+        fs::write(bundle.join("Contents/MacOS/sky-and-beyond"), b"old").unwrap();
+
+        let staged = dir.path().join("staged.app");
+        fs::create_dir_all(staged.join("Contents/MacOS")).unwrap();
+        fs::write(staged.join("Contents/Info.plist"), b"plist").unwrap();
+        fs::write(staged.join("Contents/MacOS/sky-and-beyond"), b"new").unwrap();
+
+        let backup = macos::install_bundle(
+            &bundle,
+            &staged,
+            &backup_dir,
+            std::ffi::OsStr::new("sky-and-beyond"),
+        )
+        .unwrap();
+
+        assert_eq!(
+            fs::read(bundle.join("Contents/MacOS/sky-and-beyond")).unwrap(),
+            b"new"
+        );
+        assert_eq!(
+            fs::read(backup.join("Contents/MacOS/sky-and-beyond")).unwrap(),
+            b"old"
+        );
+        let leftovers: Vec<String> = fs::read_dir(&install)
+            .unwrap()
+            .flatten()
+            .map(|entry| entry.file_name().to_string_lossy().to_string())
+            .filter(|name| name.starts_with(".snb-update-"))
+            .collect();
+        assert!(leftovers.is_empty(), "leftovers: {leftovers:?}");
+
+        macos::restore_bundle(&backup, &bundle).unwrap();
+        assert_eq!(
+            fs::read(bundle.join("Contents/MacOS/sky-and-beyond")).unwrap(),
+            b"old"
+        );
+    }
+
+    #[test]
     fn prunes_old_launcher_backups() {
         let dir = tempfile::tempdir().unwrap();
         for index in 0..4 {
