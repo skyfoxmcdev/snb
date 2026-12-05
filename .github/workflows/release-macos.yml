@@ -119,25 +119,34 @@ jobs:
           xattr -dr com.apple.quarantine "$app" 2>/dev/null || true
           executable=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")
           data="$HOME/Library/Application Support/com.skyandbeyond.launcher"
-          "$app/Contents/MacOS/$executable" > "$RUNNER_TEMP/launcher.log" 2>&1 &
+          # The same marker the updater's 120 s rollback waits for. Only a
+          # rendered frontend that answered the bootstrap IPC call writes it.
+          marker="$data/update-health.json"
+          rm -f "$marker"
+          "$app/Contents/MacOS/$executable" --snb-update-run=ci-smoke > "$RUNNER_TEMP/launcher.log" 2>&1 &
           pid=$!
-          for _ in $(seq 1 30); do
+          ready=0
+          for _ in $(seq 1 45); do
             sleep 2
             if ! kill -0 "$pid" 2>/dev/null; then
               echo "::error::The launcher exited during startup."
               cat "$RUNNER_TEMP/launcher.log"
               exit 1
             fi
-            [ -f "$data/settings.json" ] && break
+            if [ -f "$marker" ] && grep -q "ci-smoke" "$marker"; then
+              ready=1
+              break
+            fi
           done
-          if [ ! -f "$data/settings.json" ]; then
-            echo "::error::The launcher never wrote its settings file; setup did not complete."
-            cat "$RUNNER_TEMP/launcher.log"
-            exit 1
-          fi
           kill "$pid" 2>/dev/null || true
           wait "$pid" 2>/dev/null || true
-          echo "launcher started and wrote $data/settings.json"
+          if [ "$ready" != 1 ]; then
+            echo "::error::The launcher never reported UI health; the frontend or the IPC layer did not come up."
+            cat "$RUNNER_TEMP/launcher.log"
+            ls -la "$data" 2>/dev/null || true
+            exit 1
+          fi
+          echo "launcher rendered, answered IPC and wrote $marker"
       - uses: actions/upload-artifact@v4
         with:
           name: sky-and-beyond-macos-dmg
