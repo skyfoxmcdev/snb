@@ -173,6 +173,20 @@ pub fn install_bundle(
     backup_dir: &Path,
     expected_executable: &OsStr,
 ) -> Result<PathBuf, String> {
+    let stamp = format!("{}-{}", now_secs(), std::process::id());
+    install_bundle_with_stamp(bundle, staged, backup_dir, expected_executable, &stamp)
+}
+
+/// [`install_bundle`] with a caller-chosen stamp. Tests use it to occupy the
+/// paths the swap renames through, which is the only portable way to force the
+/// failure branches that protect a player's working launcher.
+pub(crate) fn install_bundle_with_stamp(
+    bundle: &Path,
+    staged: &Path,
+    backup_dir: &Path,
+    expected_executable: &OsStr,
+    stamp: &str,
+) -> Result<PathBuf, String> {
     if !staged.join("Contents").join("Info.plist").is_file() {
         return Err("the update is not a macOS application bundle".to_string());
     }
@@ -189,7 +203,6 @@ pub fn install_bundle(
     }
     fs::create_dir_all(backup_dir)
         .map_err(|error| format!("could not create {}: {error}", backup_dir.display()))?;
-    let stamp = format!("{}-{}", now_secs(), std::process::id());
     let backup = backup_dir.join(format!("app-{stamp}.app"));
     if let Err(error) = ditto(bundle, &backup) {
         // A half-copied backup must not look like a rollback target.

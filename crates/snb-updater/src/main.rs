@@ -465,6 +465,43 @@ mod tests {
     }
 
     #[test]
+    fn keeps_the_bundle_when_the_swap_cannot_start() {
+        let dir = tempfile::tempdir().unwrap();
+        let install = dir.path().join("Applications");
+        let bundle = install.join("Sky & Beyond.app");
+        fs::create_dir_all(bundle.join("Contents/MacOS")).unwrap();
+        fs::write(bundle.join("Contents/MacOS/sky-and-beyond"), b"old").unwrap();
+        let staged = dir.path().join("staged.app");
+        fs::create_dir_all(staged.join("Contents/MacOS")).unwrap();
+        fs::write(staged.join("Contents/Info.plist"), b"plist").unwrap();
+        fs::write(staged.join("Contents/MacOS/sky-and-beyond"), b"new").unwrap();
+        // Occupy the path the current bundle is moved to, which is what happens
+        // when another process holds the bundle open.
+        let occupied = install.join(".snb-update-previous-locked.app");
+        fs::create_dir_all(occupied.join("busy")).unwrap();
+        fs::write(occupied.join("busy/file"), b"x").unwrap();
+
+        let error = macos::install_bundle_with_stamp(
+            &bundle,
+            &staged,
+            &dir.path().join("backups"),
+            std::ffi::OsStr::new("sky-and-beyond"),
+            "locked",
+        )
+        .unwrap_err();
+
+        assert!(error.contains("moved aside"), "unexpected error: {error}");
+        assert_eq!(
+            fs::read(bundle.join("Contents/MacOS/sky-and-beyond")).unwrap(),
+            b"old"
+        );
+        assert!(
+            !install.join(".snb-update-locked.app").exists(),
+            "the staged copy must not be left in the install directory"
+        );
+    }
+
+    #[test]
     fn prunes_old_launcher_backups() {
         let dir = tempfile::tempdir().unwrap();
         for index in 0..4 {

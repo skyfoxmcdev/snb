@@ -72,16 +72,16 @@ See **docs/OWNER-GUIDE.md** for non-developer instructions.
 
 Checked on a Windows host (Rust 1.96, Node 18) after the macOS support was added:
 
-- `cargo test -p snb-core -p snb-updater` — **135 tests passed** (127 core tests including the 13 Shield detection/quarantine tests, catalogue parsing, update-manifest and starter-JSON validation, plus 8 updater-helper tests including the macOS bundle staging, swap-cleanup and backup-pruning helpers), 0 failed.
+- `cargo test -p snb-core -p snb-updater` — **137 tests passed** (128 core tests including the 13 Shield detection/quarantine tests, catalogue parsing, update-manifest and starter-JSON validation and the platform-scoped update-package check, plus 9 updater-helper tests including the macOS bundle swap, rollback, staging, swap-cleanup and backup-pruning helpers), 0 failed.
 - `npm run build` — TypeScript and Vite production build succeeded.
 - `cargo check --workspace` — succeeded.
 
 Also run on GitHub's macOS runners (`macos-15`):
 
-- `.github/workflows/ci.yml` — 127 core tests and 8 updater tests passed, `npm run sidecar` built the sidecar, and `cargo check -p sky-and-beyond-launcher` compiled the macOS launcher.
+- `.github/workflows/ci.yml` — 128 core tests and 9 updater tests passed, `npm run sidecar` built the sidecar, and `cargo check -p sky-and-beyond-launcher` compiled the macOS launcher.
 - `.github/workflows/release-macos.yml` — built the universal `.dmg` (about 50 MB) and passed its verification step: `Sky & Beyond.app` with a working executable, the `snb-updater` sidecar in `Contents/MacOS`, `arm64` + `x86_64` in both binaries, and `LSMinimumSystemVersion` set.
 
-Not claimed as tested: a full real Minecraft launch, a live Playit connection, a real GitHub Pages deployment, an installed Windows build, and **a launched macOS app**. The `.dmg` is built and structurally verified by CI, but first launch, Gatekeeper, the in-app `.app` swap and a real Minecraft launch on a Mac have not been executed anywhere yet; run the macOS checklist in [docs/RELEASE.md](docs/RELEASE.md) on real hardware. The updater's bundle swap, backup and rollback now run as a unit test on every host (through a plain tree copy instead of `ditto`), so the swap order and rollback are exercised, but `ditto` itself is not.
+Not claimed as tested: a full real Minecraft launch, a live Playit connection, a real GitHub Pages deployment, an installed Windows build, and **a launched macOS app**. The `.dmg` is built by CI, its structure is verified, and a smoke test boots the built app on the macOS runner until it writes its settings file, but Gatekeeper, the in-app `.app` swap and a real Minecraft launch on a Mac have not been executed anywhere yet; run the macOS checklist in [docs/RELEASE.md](docs/RELEASE.md) on real hardware. The updater's bundle swap, backup and rollback now run as a unit test on every host (through a plain tree copy instead of `ditto`), so the swap order and rollback are exercised, but `ditto` itself is not.
 
 ## License
 

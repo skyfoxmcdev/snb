@@ -84,6 +84,10 @@ jobs:
           trap 'hdiutil detach "$mount" -force || true' EXIT
           app="$mount/Sky & Beyond.app"
           test -d "$app" || { echo "missing Sky & Beyond.app"; exit 1; }
+          if [ ! -e "$mount/Applications" ] && [ ! -L "$mount/Applications" ]; then
+            echo "missing the Applications shortcut players drag the app onto"
+            exit 1
+          fi
           executable=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")
           test -x "$app/Contents/MacOS/$executable" || { echo "missing $executable"; exit 1; }
           test -x "$app/Contents/MacOS/snb-updater" || { echo "missing the updater sidecar"; exit 1; }
@@ -100,6 +104,40 @@ jobs:
           else
             echo "::warning title=Unsigned DMG::This build is unsigned, so macOS 15 players must allow it in System Settings > Privacy & Security on first launch."
           fi
+      # Every check above is structural. This one actually runs the built
+      # launcher, so a panic or a failed setup() cannot pass the pipeline.
+      - name: Launch smoke test
+        run: |
+          set -euo pipefail
+          version=$(node -p "require('./package.json').version")
+          dmg="artifacts/Sky-and-Beyond_${version}_universal.dmg"
+          mount=$(mktemp -d)
+          hdiutil attach "$dmg" -nobrowse -readonly -mountpoint "$mount" >/dev/null
+          cp -R "$mount/Sky & Beyond.app" "$RUNNER_TEMP/Sky & Beyond.app"
+          hdiutil detach "$mount" -force >/dev/null
+          app="$RUNNER_TEMP/Sky & Beyond.app"
+          xattr -dr com.apple.quarantine "$app" 2>/dev/null || true
+          executable=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")
+          data="$HOME/Library/Application Support/com.skyandbeyond.launcher"
+          "$app/Contents/MacOS/$executable" > "$RUNNER_TEMP/launcher.log" 2>&1 &
+          pid=$!
+          for _ in $(seq 1 30); do
+            sleep 2
+            if ! kill -0 "$pid" 2>/dev/null; then
+              echo "::error::The launcher exited during startup."
+              cat "$RUNNER_TEMP/launcher.log"
+              exit 1
+            fi
+            [ -f "$data/settings.json" ] && break
+          done
+          if [ ! -f "$data/settings.json" ]; then
+            echo "::error::The launcher never wrote its settings file; setup did not complete."
+            cat "$RUNNER_TEMP/launcher.log"
+            exit 1
+          fi
+          kill "$pid" 2>/dev/null || true
+          wait "$pid" 2>/dev/null || true
+          echo "launcher started and wrote $data/settings.json"
       - uses: actions/upload-artifact@v4
         with:
           name: sky-and-beyond-macos-dmg
