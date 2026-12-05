@@ -55,9 +55,32 @@ pub fn total_physical_memory_mb() -> Option<u64> {
         }
         return None;
     }
-    #[cfg(not(any(windows, target_os = "linux")))]
+    #[cfg(target_os = "macos")]
+    {
+        // `sysctl -n hw.memsize` is the installed physical memory in bytes.
+        let output = std::process::Command::new("/usr/sbin/sysctl")
+            .args(["-n", "hw.memsize"])
+            .output()
+            .ok()?;
+        if !output.status.success() {
+            return None;
+        }
+        return memsize_text_to_mb(&String::from_utf8_lossy(&output.stdout));
+    }
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
     {
         None
+    }
+}
+
+/// Parses the byte count printed by `sysctl -n hw.memsize` into MiB.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn memsize_text_to_mb(text: &str) -> Option<u64> {
+    let bytes: u64 = text.trim().parse().ok()?;
+    if bytes == 0 {
+        None
+    } else {
+        Some(bytes / 1024 / 1024)
     }
 }
 
@@ -535,9 +558,20 @@ pub fn is_vanilla_minecraft_dir(path: &Path) -> bool {
 }
 
 pub fn default_game_dir() -> PathBuf {
-    dirs::home_dir()
-        .unwrap_or_else(|| PathBuf::from("."))
-        .join(".skyandbeyond")
+    let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("."));
+    #[cfg(target_os = "macos")]
+    {
+        // macOS convention: Minecraft itself keeps its data in Application
+        // Support, and Finder hides dot-directories from players by default.
+        home.join("Library")
+            .join("Application Support")
+            .join("Sky & Beyond")
+            .join("instance")
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        home.join(".skyandbeyond")
+    }
 }
 
 pub fn human_file_name_from_url(url: &str) -> Option<String> {
@@ -684,5 +718,12 @@ mod tests {
         assert!(is_vanilla_minecraft_dir(Path::new("/home/me/.minecraft")));
         assert!(is_vanilla_minecraft_dir(Path::new("C:\\Users\\me\\.MINECRAFT")));
         assert!(!is_vanilla_minecraft_dir(Path::new("/home/me/.skyandbeyond")));
+    }
+
+    #[test]
+    fn parses_physical_memory_from_sysctl_output() {
+        assert_eq!(memsize_text_to_mb("17179869184\n"), Some(16_384));
+        assert_eq!(memsize_text_to_mb("0"), None);
+        assert_eq!(memsize_text_to_mb("not a number"), None);
     }
 }

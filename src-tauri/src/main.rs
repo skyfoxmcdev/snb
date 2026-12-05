@@ -231,7 +231,7 @@ async fn bootstrap(state: State<'_, AppState>) -> Result<BootstrapPayload, UserE
         .map(|endpoint| ping(endpoint, Duration::from_secs(4)))
         .unwrap_or_else(ServerStatus::unknown);
     let readiness = check_readiness(&runtime, &paths, &settings, snapshot.server.endpoint.as_ref());
-    let update = check_update(env!("CARGO_PKG_VERSION"), &runtime);
+    let update = check_update(env!("CARGO_PKG_VERSION"), &runtime, &state.logger);
     if let Ok(mut remote) = state.remote.lock() {
         *remote = snapshot.clone();
     }
@@ -287,9 +287,15 @@ async fn pick_directory() -> Option<String> {
 #[tauri::command]
 async fn pick_java_path() -> Option<String> {
     tauri::async_runtime::spawn_blocking(|| {
-        rfd::FileDialog::new()
-            .set_title("Choose java.exe")
-            .add_filter("Java executable", &["exe"])
+        let mut dialog = rfd::FileDialog::new().set_title(if cfg!(windows) {
+            "Choose java.exe"
+        } else {
+            "Choose the Java executable"
+        });
+        if cfg!(windows) {
+            dialog = dialog.add_filter("Java executable", &["exe"]);
+        }
+        dialog
             .pick_file()
             .map(|path| path.to_string_lossy().to_string())
     })
@@ -600,8 +606,9 @@ async fn install_update(
     let runtime = state.runtime.clone();
     let logger = state.logger.clone();
     let data_dir = state.data_dir.clone();
+    let check_logger = logger.clone();
     let update = tauri::async_runtime::spawn_blocking(move || {
-        check_update(env!("CARGO_PKG_VERSION"), &runtime)
+        check_update(env!("CARGO_PKG_VERSION"), &runtime, &check_logger)
     })
     .await
     .map_err(|error| UserError::with_detail("update_failed", error.to_string()))?;

@@ -80,6 +80,8 @@ pub struct UpdateCheck {
     pub required: bool,
     pub decision: Option<UpdateDecision>,
     /// A blocking error only when an update could not be checked/accepted.
+    /// A release with no macOS artifact is not an error (the launcher keeps
+    /// running); on other platforms a missing artifact is a blocking error.
     pub error: Option<String>,
 }
 
@@ -187,7 +189,11 @@ pub fn decide(
 /// Checks the mandatory update state. In debug builds the network check is
 /// bypassed so local development against the placeholder repository remains
 /// possible; release builds always require a valid manifest.
-pub fn check(current_version: &str, runtime: &RuntimeConfig) -> UpdateCheck {
+pub fn check(
+    current_version: &str,
+    runtime: &RuntimeConfig,
+    logger: &Arc<Logger>,
+) -> UpdateCheck {
     if cfg!(debug_assertions) && std::env::var("SNB_FORCE_UPDATE_CHECK").is_err() {
         return UpdateCheck {
             required: false,
@@ -195,9 +201,30 @@ pub fn check(current_version: &str, runtime: &RuntimeConfig) -> UpdateCheck {
             error: None,
         };
     }
-    match fetch_manifest(runtime)
-        .and_then(|manifest| decide(current_version, &manifest, &platform_key()))
-    {
+    let platform = platform_key();
+    let result = fetch_manifest(runtime)
+        .and_then(|manifest| decide(current_version, &manifest, &platform));
+    // A release that has no artifact for this platform is not blocking, but it
+    // must leave a trace: it is the difference between "up to date" and "this
+    // platform was forgotten in the release".
+    if let Err(error) = &result {
+        if error.code() == "update_unavailable" {
+            logger.warn(
+                "update",
+                format!("No launcher artifact is published for {platform}; the update cannot be installed here"),
+            );
+        }
+    }
+    evaluate(result, &platform)
+}
+
+/// Maps a manifest check to the launch gate. A Windows-only release must not
+/// brick Macs, so a missing macOS artifact is the one non-blocking case: it can
+/// never be installed there. Every other failure still blocks, because an
+/// unreachable or invalid manifest (including a missing Windows artifact) can
+/// hide a mandatory security update.
+fn evaluate(result: AppResult<Option<UpdateDecision>>, platform: &str) -> UpdateCheck {
+    match result {
         Ok(Some(decision)) if decision.mandatory => UpdateCheck {
             required: true,
             decision: Some(decision),
@@ -213,6 +240,15 @@ pub fn check(current_version: &str, runtime: &RuntimeConfig) -> UpdateCheck {
             decision: None,
             error: None,
         },
+        Err(error)
+            if error.code() == "update_unavailable" && platform.starts_with("macos-") =>
+        {
+            UpdateCheck {
+                required: false,
+                decision: None,
+                error: None,
+            }
+        }
         Err(error) => UpdateCheck {
             required: true,
             decision: None,
@@ -265,7 +301,7 @@ pub fn download_update(
     if !(file_name.to_ascii_lowercase().ends_with(".exe")
         || file_name.to_ascii_lowercase().ends_with(".msi")
         || file_name.to_ascii_lowercase().ends_with(".deb")
-        || file_name.to_ascii_lowercase().ends_with(".app.tar.gz"))
+        || file_name.to_ascii_lowercase().ends_with(".dmg"))
     {
         return Err(AppError::new("update_manifest_invalid"));
     }
@@ -397,6 +433,41 @@ mod tests {
         assert!(verify_signature(b"tampered", &public, Some(&signature)).is_err());
         assert!(verify_signature(b"installer bytes", &public, None).is_err());
         assert!(verify_signature(b"installer bytes", "", None).is_ok());
+    }
+
+    #[test]
+    fn a_missing_macos_artifact_does_not_block_the_launcher() {
+        let missing = evaluate(
+            Err(AppError::with_detail("update_unavailable", "macos-aarch64")),
+            "macos-aarch64",
+        );
+        assert!(!missing.required);
+        assert!(missing.decision.is_none());
+        assert!(missing.error.is_none());
+
+        // A missing Windows artifact means the manifest is broken, not that
+        // Windows support was dropped, so it still blocks.
+        let windows = evaluate(
+            Err(AppError::with_detail("update_unavailable", "windows-x86_64")),
+            "windows-x86_64",
+        );
+        assert!(windows.required);
+        assert_eq!(windows.error.as_deref(), Some("update_unavailable"));
+
+        let broken = evaluate(
+            Err(AppError::new("update_manifest_invalid")),
+            "windows-x86_64",
+        );
+        assert!(broken.required);
+        assert_eq!(broken.error.as_deref(), Some("update_manifest_invalid"));
+
+        let manifest = parse_manifest(&manifest_json("0.2.0")).unwrap();
+        let decision = evaluate(
+            Ok(decide("0.1.0", &manifest, "windows-x86_64").unwrap()),
+            "windows-x86_64",
+        );
+        assert!(decision.required);
+        assert!(evaluate(Ok(None), "windows-x86_64").decision.is_none());
     }
 
     #[test]

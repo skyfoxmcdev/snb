@@ -264,13 +264,20 @@ pub fn inspect_java(path: &Path, source: &str) -> AppResult<JavaInstallation> {
 
 pub fn find_java_executable(root: &Path) -> Option<PathBuf> {
     for name in executable_names() {
-        let direct = root.join("bin").join(name);
-        if direct.is_file() {
-            return Some(direct);
+        // Windows and Linux keep `bin/java` at the root. A macOS JDK or the
+        // Temurin JRE archive adds `Contents/Home`, and the archive keeps one
+        // more `jdk-21...` directory level above that.
+        for candidate in [
+            root.join("bin").join(name),
+            root.join("Contents").join("Home").join("bin").join(name),
+        ] {
+            if candidate.is_file() {
+                return Some(candidate);
+            }
         }
     }
     for entry in walkdir::WalkDir::new(root)
-        .max_depth(4)
+        .max_depth(6)
         .follow_links(false)
         .into_iter()
         .filter_map(Result::ok)
@@ -358,9 +365,40 @@ fn system_java_roots() -> Vec<PathBuf> {
     }
     #[cfg(target_os = "macos")]
     {
-        roots.push(PathBuf::from(
-            "/Library/Java/JavaVirtualMachines",
-        ));
+        // JDK bundles (Oracle, Temurin, Zulu) live in JavaVirtualMachines and
+        // expose the runtime at `Contents/Home`. That is one directory deeper
+        // than the scan can detect from the container, so the homes are added
+        // explicitly. `~/.sdkman` and Homebrew's openjdk formulae are the other
+        // common ways a Mac gets Java 21.
+        let mut bases = vec![PathBuf::from("/Library/Java/JavaVirtualMachines")];
+        if let Some(home) = dirs::home_dir() {
+            bases.push(home.join("Library/Java/JavaVirtualMachines"));
+            bases.push(home.join(".sdkman/candidates/java"));
+        }
+        for base in bases {
+            if !base.is_dir() {
+                continue;
+            }
+            if let Ok(entries) = fs::read_dir(&base) {
+                for entry in entries.flatten() {
+                    let path = entry.path();
+                    if path.is_dir() {
+                        roots.push(path.join("Contents/Home"));
+                    }
+                }
+            }
+            roots.push(base);
+        }
+        for prefix in ["/opt/homebrew/opt", "/usr/local/opt"] {
+            for formula in ["openjdk", "openjdk@21"] {
+                let home = Path::new(prefix)
+                    .join(formula)
+                    .join("libexec/openjdk.jdk/Contents/Home");
+                if home.is_dir() {
+                    roots.push(home);
+                }
+            }
+        }
     }
     roots
 }
@@ -769,6 +807,19 @@ mod tests {
         assert!(extracted.join("jre-21/release").is_file());
         let java = find_java_executable(&extracted).unwrap();
         assert_eq!(java.file_name().and_then(|name| name.to_str()), Some(java_name));
+    }
+
+    #[test]
+    fn finds_a_java_executable_in_a_macos_style_bundle() {
+        let dir = tempfile::tempdir().unwrap();
+        let name = if cfg!(windows) { "java.exe" } else { "java" };
+        let home = dir.path().join("jdk-21.0.1+12/Contents/Home");
+        fs::create_dir_all(home.join("bin")).unwrap();
+        fs::write(home.join("bin").join(name), b"").unwrap();
+        assert_eq!(
+            find_java_executable(dir.path()),
+            Some(home.join("bin").join(name))
+        );
     }
 
     #[test]

@@ -182,7 +182,7 @@ impl RemoteLoader {
     fn fetch_config<T: RemoteConfig>(&self) -> Outcome<T> {
         let file = T::NAME.to_string();
         let url = self.url_for(T::RELATIVE_PATH);
-        let mut failure_warning: Option<RemoteWarning>;
+        let failure_warning: Option<RemoteWarning>;
 
         match self
             .downloader
@@ -723,9 +723,7 @@ mod tests {
 
     #[test]
     fn offline_without_cache_returns_safe_defaults() {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = listener.local_addr().unwrap().port();
-        drop(listener);
+        let port = crate::test_support::refusing_port();
         let dir = tempfile::tempdir().unwrap();
         let base = format!("http://127.0.0.1:{port}/");
         let loader = RemoteLoader::new(&base, dir.path(), true, logger(dir.path())).unwrap();

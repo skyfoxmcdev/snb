@@ -6,7 +6,7 @@ This guide is for the Sky & Beyond project owner. It explains what must be confi
 
 There are three separate pieces:
 
-1. **Launcher repository** (this project): source code, Windows installer, automatic updater helper.
+1. **Launcher repository** (this project): source code, Windows installer, macOS disk image, automatic updater helper.
 2. **GitHub Pages repository**: JSON files in `repository/` that players fetch at startup.
 3. **Server-side Playit/hosting service** (outside this project): publishes only the current public Playit endpoint.
 
@@ -106,12 +106,13 @@ Every file has `schemaVersion: 1`. Validate JSON before pushing. This repository
 
 If Pages is unavailable, the launcher uses the last valid cached configuration and the last known valid endpoint. It warns but does not crash. The **Play** button remains available when the endpoint is cached, as required. If no endpoint has ever been cached, the installer still completes but the server entry cannot be prepared; the launcher warns.
 
-## 4. Build the Windows installer
+## 4. Build the installers
 
-Windows packaging cannot be performed on a Linux machine. Use one of:
+Native packaging must run on the target operating system. Use one of:
 
-- The included GitHub Actions workflow `.github/workflows/release-windows.yml` (recommended).
-- A Windows 10/11 machine with Node.js 20+, Rust MSVC, and Tauri 2 prerequisites.
+- The included GitHub Actions workflows `.github/workflows/release-windows.yml` and `.github/workflows/release-macos.yml` (recommended).
+- A Windows 10/11 machine with Node.js 20+, Rust MSVC, and the Tauri 2 prerequisites.
+- A Mac with the Xcode command line tools, Node.js 20+ and Rust.
 
 On Windows:
 
@@ -124,13 +125,24 @@ npm run tauri build
 
 The NSIS installer is written under `target/release/bundle/nsis/`. The sidecar `snb-updater.exe` is bundled and installed next to the launcher.
 
-The included Windows workflow is the reproducible build path; test the installer on a clean Windows VM before wide distribution.
+On macOS:
+
+```bash
+npm ci
+npm run build
+npm run sidecar:universal
+npm run tauri build -- --target universal-apple-darwin --bundles dmg
+```
+
+The universal disk image is written under `target/universal-apple-darwin/release/bundle/dmg/`. It runs on Apple Silicon and Intel Macs; `snb-updater` is bundled inside `Sky & Beyond.app/Contents/MacOS/`.
+
+The included workflows are the reproducible build paths; test each installer on a clean machine of that platform (Windows VM, and both Mac architectures where possible) before wide distribution.
 
 ## 5. Publish a release and update manifest
 
-1. Set the launcher version in `package.json`, `Cargo.toml` workspace/package files and `src-tauri/tauri.conf.json` (all currently `0.1.0`).
-2. Build and test the installer on Windows.
-3. Upload the `.exe` to a GitHub Release.
+1. Set the launcher version in `package.json`, `Cargo.toml` workspace/package files and `src-tauri/tauri.conf.json`; keep every file identical.
+2. Build and test the installers on Windows and macOS.
+3. Upload the `.exe` and the `.dmg` to a GitHub Release.
 4. Compute SHA-256 and size:
    ```bash
    sha256sum "Sky-and-Beyond_x.y.z_x64-setup.exe"
@@ -141,7 +153,12 @@ The included Windows workflow is the reproducible build path; test the installer
    Get-FileHash -Algorithm SHA256 .\setup.exe
    (Get-Item .\setup.exe).Length
    ```
-5. Update `repository/launcher/update-manifest.json` with the **new** version, minimum version, exact HTTPS URL, size, SHA-256 and filename.
+   On macOS:
+   ```bash
+   shasum -a 256 "Sky-and-Beyond_x.y.z_universal.dmg"
+   stat -f%z "Sky-and-Beyond_x.y.z_universal.dmg"
+   ```
+5. Update `repository/launcher/update-manifest.json` with the **new** version, minimum version, exact HTTPS URL, size, SHA-256 and filename **for every platform**. The universal DMG is published under both `macos-aarch64` and `macos-x86_64`; `node scripts/prepare-release.mjs <artifact> <version> <url> stable <platform>` writes one entry at a time.
 6. Optional: sign the installer and put the base64 Ed25519 signature in `signature`. Verify the public key in `launcher-config.json`.
 7. Commit the manifest. Launch the old version once to verify the mandatory update prompt.
 
@@ -156,13 +173,13 @@ The update process:
 1. Download to a staging directory.
 2. Check size, SHA-256 and optional Ed25519 signature.
 3. Start the external `snb-updater` helper.
-4. Back up the current launcher directory.
-5. Install the NSIS package silently.
-6. Start the new launcher with a run identifier.
-7. Wait for the UI health marker.
-8. If installation or health fails, restore the backup and relaunch the old version.
+4. Back up the current launcher (the whole `.app` on macOS).
+5. Windows: run the NSIS package silently. macOS: mount the verified `.dmg`, copy the new `Sky & Beyond.app` next to the old bundle with `ditto`, and swap it into place.
+6. Start the new launcher with a run identifier (`open -n` on macOS).
+7. Wait for the UI health marker (120 seconds).
+8. On failure, restore the backup, put the old `.app` back and relaunch it.
 
-The previous version remains available under `%APPDATA%\com.skyandbeyond.launcher\update-backups\`. Updater logs are in the launcher data directory under `logs/updater.log`.
+The newest two backups remain under `%APPDATA%\com.skyandbeyond.launcher\update-backups\` (Windows) or `~/Library/Application Support/com.skyandbeyond.launcher/update-backups/` (macOS). Updater logs are in the launcher data directory under `logs/updater.log`.
 
 If the update service itself is unavailable, the launcher blocks normal use with a clear error instead of silently bypassing the mandatory check. Settings/diagnostics can still be opened from the blocked screen (logs are accessible via the button).
 
@@ -207,14 +224,14 @@ The custom build has **no pinned-mod-id feature**. Do not claim in-game that cli
 - [ ] Do not enable Windows auto-start.
 - [ ] Keep launcher open while Minecraft runs; it minimises and restores itself.
 
-## 10. Linux and macOS
+## 10. Linux
 
-The core engine, Tauri config, CI and UI are portable, but the initial supported distribution is Windows. To add Linux/macOS:
+Windows and macOS are supported distributions. The core engine, Tauri config, CI and UI are portable, but Linux is not packaged yet. To add it:
 
-1. Add a native Tauri bundle target (AppImage/deb, macOS `.app`/`.dmg`) and platform icon.
-2. Add a platform-specific update artifact (`.AppImage`, `.dmg`) to the manifest.
+1. Add a native Tauri bundle target (AppImage/deb) and platform icon.
+2. Add a platform-specific update artifact (`.AppImage`) to the manifest.
 3. Update `snb-updater` installation commands for that platform.
 4. Build and test on the target OS.
 5. Change `bundle.targets` only when a real tested build is ready.
 
-Do not advertise Linux/macOS support until those steps are complete.
+Do not advertise Linux support until those steps are complete.

@@ -87,6 +87,12 @@ p { margin: 0; }
 .window-button:hover { color: #fff; background: rgba(255, 255, 255, 0.08); }
 .window-button--close:hover { background: #c0392b; color: #fff; }
 
+/* macOS: the system traffic lights are overlaid on the title bar, so the
+   Windows-style buttons are hidden and the content starts after them. */
+.is-macos .titlebar { padding-left: 84px; }
+.is-macos .settings-topbar { padding-left: 88px; }
+.is-macos .settings-topbar > .ghost-button { display: none; }
+
 /* ---------- brand ---------- */
 
 .brand { position: absolute; top: 84px; left: clamp(24px, 7.6vw, 92px); z-index: 6; }

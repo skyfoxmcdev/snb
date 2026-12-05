@@ -9,6 +9,9 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 struct Args {
     installer: PathBuf,
     app_exe: PathBuf,
+    // Only the cross-platform installer path replaces a directory tree; on
+    // macOS the whole .app bundle is swapped instead.
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
     app_dir: PathBuf,
     data_dir: PathBuf,
     backup_dir: PathBuf,
@@ -61,6 +64,7 @@ fn log(path: &Path, message: &str) {
     }
 }
 
+#[cfg(any(test, not(target_os = "macos")))]
 fn copy_tree(src: &Path, dst: &Path) -> std::io::Result<()> {
     fs::create_dir_all(dst)?;
     for entry in fs::read_dir(src)? {
@@ -79,6 +83,7 @@ fn copy_tree(src: &Path, dst: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
+#[cfg(not(target_os = "macos"))]
 fn create_backup(args: &Args) -> Result<PathBuf, String> {
     let backup = args.backup_dir.join(format!(
         "app-{}-{}",
@@ -97,6 +102,7 @@ fn create_backup(args: &Args) -> Result<PathBuf, String> {
     Ok(backup)
 }
 
+#[cfg(not(target_os = "macos"))]
 fn run_installer(args: &Args) -> Result<(), String> {
     let mut last_error = String::new();
     for attempt in 0..8 {
@@ -135,6 +141,10 @@ fn health_ok(data_dir: &Path, run_id: &str, expected_version: &str) -> bool {
 
 fn launch_app(args: &Args) -> Result<(), String> {
     let _ = fs::remove_file(args.data_dir.join("update-health.json"));
+    #[cfg(target_os = "macos")]
+    if let Some(bundle) = macos::app_bundle_for_executable(&args.app_exe) {
+        return macos::launch(&bundle, &args.run_id);
+    }
     Command::new(&args.app_exe)
         .arg(format!("--snb-update-run={}", args.run_id))
         .stdin(Stdio::null())
@@ -145,6 +155,12 @@ fn launch_app(args: &Args) -> Result<(), String> {
         .map_err(|error| format!("new launcher could not start: {error}"))
 }
 
+/// macOS updates replace the whole `.app` bundle instead of running an
+/// installer, so they use their own stage/swap/rollback path.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+mod macos;
+
+#[cfg(not(target_os = "macos"))]
 fn restore_backup(backup: &Path, app_dir: &Path) -> Result<(), String> {
     for entry in fs::read_dir(app_dir)
         .map_err(|error| format!("cannot read app dir: {error}"))?
@@ -210,38 +226,82 @@ fn main() {
     };
     log(&args.log_path, "updater helper started");
     thread::sleep(Duration::from_secs(2));
-    let backup = match create_backup(&args) {
+
+    #[cfg(target_os = "macos")]
+    macos::update(&args);
+
+    #[cfg(not(target_os = "macos"))]
+    run_installer_flow(&args);
+}
+
+/// Waits up to two minutes for the relaunched launcher to report UI health.
+fn wait_for_health(args: &Args) -> bool {
+    let started = Instant::now();
+    while started.elapsed() < Duration::from_secs(120) {
+        if health_ok(&args.data_dir, &args.run_id, &args.expected_version) {
+            return true;
+        }
+        thread::sleep(Duration::from_millis(500));
+    }
+    false
+}
+
+/// Keeps only the newest `keep` app backups. Each one is a full copy of the
+/// launcher, so an unbounded directory grows by hundreds of megabytes per
+/// release.
+fn prune_backups(backup_dir: &Path, keep: usize) {
+    let Ok(entries) = fs::read_dir(backup_dir) else {
+        return;
+    };
+    let mut backups: Vec<(SystemTime, PathBuf)> = entries
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.is_dir())
+        .filter_map(|path| {
+            let modified = fs::metadata(&path).ok()?.modified().ok()?;
+            Some((modified, path))
+        })
+        .collect();
+    backups.sort_by_key(|(modified, _)| *modified);
+    let excess = backups.len().saturating_sub(keep);
+    for (_, path) in backups.into_iter().take(excess) {
+        let _ = fs::remove_dir_all(path);
+    }
+}
+
+/// Windows and Linux run the downloaded installer next to the launcher and
+/// restore a file-tree backup when the new build does not start.
+#[cfg(not(target_os = "macos"))]
+fn run_installer_flow(args: &Args) -> ! {
+    let backup = match create_backup(args) {
         Ok(backup) => backup,
         Err(error) => {
             log(&args.log_path, &error);
             std::process::exit(3);
         }
     };
-    if let Err(error) = run_installer(&args) {
+    if let Err(error) = run_installer(args) {
         log(&args.log_path, &format!("install failed: {error}; rolling back"));
         let _ = restore_backup(&backup, &args.app_dir);
         let _ = Command::new(&args.app_exe).spawn();
         std::process::exit(4);
     }
-    if let Err(error) = launch_app(&args) {
+    if let Err(error) = launch_app(args) {
         log(&args.log_path, &error);
         let _ = restore_backup(&backup, &args.app_dir);
         let _ = Command::new(&args.app_exe).spawn();
         std::process::exit(5);
     }
-    let started = Instant::now();
-    while started.elapsed() < Duration::from_secs(120) {
-        if health_ok(&args.data_dir, &args.run_id, &args.expected_version) {
-            log(
-                &args.log_path,
-                &format!("new launcher {} passed its health check", args.expected_version),
-            );
-            // The installer is no longer needed. Keep the previous-version
-            // backup for emergency owner rollback.
-            let _ = fs::remove_file(&args.installer);
-            std::process::exit(0);
-        }
-        thread::sleep(Duration::from_millis(500));
+    if wait_for_health(args) {
+        log(
+            &args.log_path,
+            &format!("new launcher {} passed its health check", args.expected_version),
+        );
+        // The installer is no longer needed. Keep the newest backups for an
+        // emergency owner rollback, but do not grow forever.
+        let _ = fs::remove_file(&args.installer);
+        prune_backups(&args.backup_dir, 2);
+        std::process::exit(0);
     }
     log(
         &args.log_path,
@@ -276,5 +336,105 @@ mod tests {
         assert!(health_ok(dir.path(), "abc", "0.2.0"));
         assert!(!health_ok(dir.path(), "different", "0.2.0"));
         assert!(!health_ok(dir.path(), "abc", "9.9.9"));
+    }
+
+    #[test]
+    fn classifies_macos_update_artifacts() {
+        assert_eq!(
+            macos::artifact_kind("Sky-and-Beyond_0.4.0_universal.dmg"),
+            Some("dmg")
+        );
+        assert_eq!(
+            macos::artifact_kind("Sky-and-Beyond_0.4.0_universal.dmg.verified"),
+            Some("dmg")
+        );
+        assert_eq!(macos::artifact_kind("Sky-and-Beyond.app.tar.gz"), None);
+        assert_eq!(macos::artifact_kind("setup.exe"), None);
+        assert_eq!(macos::artifact_kind("setup.exe.verified"), None);
+    }
+
+    #[test]
+    fn locates_the_macos_bundle_for_a_binary_path() {
+        assert_eq!(
+            macos::app_bundle_for_executable(Path::new(
+                "/Applications/Sky & Beyond.app/Contents/MacOS/sky-and-beyond"
+            )),
+            Some(PathBuf::from("/Applications/Sky & Beyond.app"))
+        );
+        assert_eq!(
+            macos::app_bundle_for_executable(Path::new("/usr/bin/java")),
+            None
+        );
+        assert_eq!(
+            macos::app_bundle_for_executable(Path::new(
+                "/Applications/Sky & Beyond.app/Contents/MacOS/helpers/binary"
+            )),
+            None
+        );
+    }
+
+    #[test]
+    fn finds_the_bundle_inside_a_mounted_image() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir_all(dir.path().join("Sky & Beyond.app/Contents/MacOS")).unwrap();
+        fs::create_dir_all(dir.path().join("Applications")).unwrap();
+        assert_eq!(
+            macos::app_in_dir(dir.path())
+                .and_then(|path| path.file_name().map(|name| name.to_string_lossy().to_string())),
+            Some("Sky & Beyond.app".to_string())
+        );
+    }
+
+    #[test]
+    fn refuses_an_update_that_lacks_the_launcher_binary() {
+        let dir = tempfile::tempdir().unwrap();
+        let staged = dir.path().join("staged.app");
+        fs::create_dir_all(staged.join("Contents/MacOS")).unwrap();
+        fs::write(staged.join("Contents/Info.plist"), b"plist").unwrap();
+        let error = macos::install_bundle(
+            Path::new("/Applications/Sky & Beyond.app"),
+            &staged,
+            dir.path(),
+            std::ffi::OsStr::new("sky-and-beyond"),
+        )
+        .unwrap_err();
+        assert!(error.contains("sky-and-beyond"));
+    }
+
+    #[test]
+    fn removes_interrupted_swap_leftovers() {
+        let dir = tempfile::tempdir().unwrap();
+        let bundle = dir.path().join("Sky & Beyond.app");
+        fs::create_dir_all(&bundle).unwrap();
+        let leftover = dir.path().join(".snb-update-123-4.app");
+        fs::create_dir_all(&leftover).unwrap();
+        let previous = dir.path().join(".snb-update-previous-123-4.app");
+        fs::create_dir_all(&previous).unwrap();
+        let unrelated = dir.path().join("Other.app");
+        fs::create_dir_all(&unrelated).unwrap();
+        macos::remove_swap_leftovers(&bundle);
+        assert!(!leftover.exists());
+        assert!(!previous.exists());
+        assert!(bundle.exists());
+        assert!(unrelated.exists());
+    }
+
+    #[test]
+    fn prunes_old_launcher_backups() {
+        let dir = tempfile::tempdir().unwrap();
+        for index in 0..4 {
+            let backup = dir.path().join(format!("app-{index}"));
+            fs::create_dir_all(&backup).unwrap();
+            fs::write(backup.join("launcher"), b"x").unwrap();
+            thread::sleep(Duration::from_millis(20));
+        }
+        prune_backups(dir.path(), 2);
+        let mut left: Vec<String> = fs::read_dir(dir.path())
+            .unwrap()
+            .flatten()
+            .map(|entry| entry.file_name().to_string_lossy().to_string())
+            .collect();
+        left.sort();
+        assert_eq!(left, vec!["app-2".to_string(), "app-3".to_string()]);
     }
 }

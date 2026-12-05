@@ -839,9 +839,7 @@ mod tests {
 
     #[test]
     fn offline_status_never_contains_the_address() {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = listener.local_addr().unwrap().port();
-        drop(listener);
+        let port = crate::test_support::refusing_port();
         let endpoint = ServerEndpoint {
             host: "127.0.0.1".to_string(),
             port,

@@ -31,3 +31,26 @@ jobs:
         run: npm run sidecar
       - name: Compile complete workspace
         run: cargo check --workspace
+
+  # macOS-only code (bundle discovery, sysctl memory, JDK layout, the
+  # bundle-swap updater) must be compiled on every push, not only on a tag.
+  macos-compile:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: npm ci
+      - name: Frontend production build
+        run: npm run build
+      - name: Core and updater tests
+        run: cargo test -p snb-core -p snb-updater
+      - name: Build updater sidecar
+        run: npm run sidecar
+      - name: Compile the macOS launcher
+        run: cargo check -p sky-and-beyond-launcher

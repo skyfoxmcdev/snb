@@ -19,6 +19,21 @@ struct Route {
     content_type: &'static str,
 }
 
+/// A loopback port that accepts TCP connections and closes them without a
+/// response. Holding the listener for the whole test stops another parallel
+/// test's server from being handed the port after it is released, which would
+/// turn an expected connection failure into a successful HTTP response.
+pub fn refusing_port() -> u16 {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind refusing port");
+    let address = listener.local_addr().unwrap();
+    thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            drop(stream);
+        }
+    });
+    address.port()
+}
+
 pub struct TestServer {
     address: SocketAddr,
     routes: Arc<RwLock<HashMap<String, Route>>>,

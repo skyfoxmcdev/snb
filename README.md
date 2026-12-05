@@ -2,6 +2,8 @@
 
 Official desktop launcher for the **Sky & Beyond** Minecraft server. It installs a dedicated Minecraft **1.21.1** / NeoForge **21.1.248** / Java **21** instance, keeps the server address up to date from public GitHub Pages JSON, and manages mods, content, worlds, backups and diagnostics without touching the player's `.minecraft` folder.
 
+The launcher is packaged as a Windows NSIS installer and as a universal macOS disk image (Apple Silicon and Intel in one `.app`). Both are built from the same source by the GitHub Actions workflows in this repository; `release-macos.yml` produces and verifies the DMG.
+
 ## Player experience
 
 - One central **Play** button; Minecraft opens at the main menu and never auto-connects.
@@ -32,7 +34,7 @@ All in-app artwork comes from `appearance.json`: `logoUrl`, `backgroundUrl` and 
 
 ## Development
 
-Requirements: Node.js 20+, Rust 1.77.2+, and the Tauri 2 Linux/Windows prerequisites. Java is not required to build.
+Requirements: Node.js 20+, Rust 1.77.2+, and the Tauri 2 Linux/Windows/macOS prerequisites. Java is not required to build. On macOS, install the Xcode command line tools first (`xcode-select --install`).
 
 ```bash
 npm ci
@@ -43,7 +45,7 @@ cargo check --workspace
 npm run tauri dev             # desktop development
 ```
 
-On Windows, `npm run sidecar && npm run tauri build` produces the NSIS `.exe` installer under `target/release/bundle/nsis/`. The included Windows workflow builds the same installer in CI. See [docs/RELEASE.md](docs/RELEASE.md).
+On Windows, `npm run sidecar && npm run tauri build` produces the NSIS `.exe` installer under `target/release/bundle/nsis/`. On macOS, `npm run sidecar && npm run tauri build -- --bundles dmg` produces `target/release/bundle/dmg/*.dmg`; `npm run sidecar:universal` followed by `npm run tauri build -- --target universal-apple-darwin --bundles dmg` builds the single universal disk image used for releases. The included Windows and macOS workflows build the same installers in CI. See [docs/RELEASE.md](docs/RELEASE.md).
 
 ## Repository layout
 
@@ -61,22 +63,20 @@ docs/                  owner, architecture, remote-config, release and troublesh
 1. `remoteBaseUrl` is set to the project Pages URL (`https://skyfoxmcdev.github.io/snb/`); update it if the repository is renamed.
 2. Enable GitHub Pages with **GitHub Actions** as the source; the `Pages` workflow publishes `repository/` (replace every `change-me` endpoint/asset URL).
 3. Set the update public key if signed updates are required, or leave it empty to require only SHA-256.
-4. Build the Windows installer in CI and publish it with GitHub Releases.
+4. Build the Windows installer and the universal macOS disk image in CI, then publish both with GitHub Releases.
 5. Update `repository/launcher/update-manifest.json` with the final version, size, hash and URL.
 
 See **docs/OWNER-GUIDE.md** for non-developer instructions.
 
 ## Verification status
 
-At the time of delivery, the following commands were executed successfully:
+Checked on a Windows host (Rust 1.96, Node 18) after the macOS support was added:
 
-- `cargo test -p snb-core -p snb-updater` — **117 tests passed** (115 core tests including the 13 Shield detection/quarantine tests, catalogue parsing, update-manifest and starter-JSON validation, plus 2 updater-helper tests), 0 failed.
+- `cargo test -p snb-core -p snb-updater` — **135 tests passed** (127 core tests including the 13 Shield detection/quarantine tests, catalogue parsing, update-manifest and starter-JSON validation, plus 8 updater-helper tests including the macOS bundle staging, swap-cleanup and backup-pruning helpers), 0 failed.
 - `npm run build` — TypeScript and Vite production build succeeded.
-- `npm run sidecar` — release helper built and installed as a target-triple sidecar.
 - `cargo check --workspace` — succeeded.
-- `npm run tauri build` — the Windows `.exe` cannot be produced on this Linux host; it is built by `.github/workflows/release-windows.yml`.
 
-Not claimed as tested here: a full real Minecraft launch, a live Playit connection, a real GitHub Pages deployment and a Windows installer run on a clean PC. Those require the owner's actual endpoint, Pages URL, release signing material and a Windows environment.
+Not claimed as tested: a full real Minecraft launch, a live Playit connection, a real GitHub Pages deployment, an installed Windows build, and **any macOS bundle**. The `.app`/`.dmg` and the bundle-swap update can only be built and run on a Mac: `.github/workflows/release-macos.yml` builds and verifies them, `.github/workflows/ci.yml` compiles the macOS launcher on every push, and the macOS checklist in [docs/RELEASE.md](docs/RELEASE.md) must be run on real hardware. The updater helper's macOS staging and swap code is compiled and unit-tested on every host, and the new macOS CI job compiles the macOS-only `snb-core` code and the launcher there; Gatekeeper behaviour, the DMG mount/swap and a real launch were not executed here.
 
 ## License
 

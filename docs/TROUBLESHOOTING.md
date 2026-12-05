@@ -72,3 +72,18 @@ Delete `settings.json` in the app-data directory while the launcher is closed. T
 ## Windows SmartScreen
 
 An unsigned installer can show SmartScreen. Code-sign releases with an Authenticode certificate for public distribution. Never tell players to disable Windows security globally.
+
+## macOS “app is damaged” or “cannot be opened”
+
+The macOS build is unsigned by default. Move `Sky & Beyond.app` into `/Applications`,
+then right-click it and choose **Open** once (or use System Settings → Privacy &
+Security → **Open Anyway**). Do not disable Gatekeeper globally. If the message
+says the app is damaged after a manual copy, re-download the disk image and drag
+the app out again instead of running it from inside the mounted image.
+
+## macOS Java detection
+
+The launcher finds Java 21 in `/Library/Java/JavaVirtualMachines`,
+`~/Library/Java/JavaVirtualMachines`, Homebrew (`/opt/homebrew/opt/openjdk@21` or
+`/usr/local/opt/openjdk@21`), SDKMAN and `JAVA_HOME`. Select the `java` binary
+inside `Contents/Home/bin` if you installed a JDK somewhere else.

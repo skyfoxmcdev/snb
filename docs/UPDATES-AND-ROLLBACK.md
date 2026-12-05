@@ -8,6 +8,8 @@ Launcher updates are **mandatory**. In a release build the launcher fetches `lau
 - the installed version is below `minimumVersion`, or
 - the manifest cannot be fetched or validated.
 
+The one exception is macOS: a release with no macOS artifact (a Windows-only release) does not block Macs, because it cannot be installed there. A missing **Windows** artifact still blocks: it means the manifest is broken rather than the platform being unsupported.
+
 There is no hidden bypass. The update screen offers retry/log access. Debug builds skip the online check by default to allow local UI development; setting `SNB_FORCE_UPDATE_CHECK=1` tests the live behavior.
 
 ## Manifest format
@@ -27,6 +29,20 @@ There is no hidden bypass. The update screen offers retry/log access. Debug buil
       "size": 12345678,
       "signature": "optional base64 Ed25519 signature",
       "fileName": "Sky-and-Beyond_0.2.0_x64-setup.exe"
+    },
+    "macos-aarch64": {
+      "url": "https://github.com/OWNER/REPO/releases/download/v0.2.0/Sky-and-Beyond_0.2.0_universal.dmg",
+      "sha256": "64 lowercase hex characters",
+      "size": 34567890,
+      "signature": "optional base64 Ed25519 signature",
+      "fileName": "Sky-and-Beyond_0.2.0_universal.dmg"
+    },
+    "macos-x86_64": {
+      "url": "https://github.com/OWNER/REPO/releases/download/v0.2.0/Sky-and-Beyond_0.2.0_universal.dmg",
+      "sha256": "64 lowercase hex characters",
+      "size": 34567890,
+      "signature": "optional base64 Ed25519 signature",
+      "fileName": "Sky-and-Beyond_0.2.0_universal.dmg"
     }
   }
 }
@@ -36,7 +52,9 @@ Rules:
 
 - `schemaVersion` is exactly `1`.
 - `version` and `minimumVersion` are valid semver.
-- Every platform artifact has a direct HTTPS URL, a 64-character SHA-256, a positive size and a safe filename (`.exe` expected on Windows).
+- Platform keys are `windows-x86_64`, `macos-aarch64` and `macos-x86_64`; the launcher selects the key for the machine it runs on. A universal macOS DMG is published under **both** macOS keys with the same URL, size and hash.
+- Every platform artifact has a direct HTTPS URL, a 64-character SHA-256, a positive size and a safe filename (`.exe` on Windows, `.dmg` on macOS).
+- A version bump must publish an artifact for every supported platform. On macOS a missing artifact is not a mandatory update (a Windows-only release must not brick Macs), but a missing Windows artifact still blocks. Publish every platform before bumping the manifest version.
 - `mandatory: false` is accepted for data-only releases, but an installed version below `minimumVersion` is always blocked. For launcher binaries, keep `mandatory: true`.
 - Use [scripts/prepare-release.mjs](../scripts/prepare-release.mjs) to fill hash and size safely.
 
@@ -64,17 +82,17 @@ You can leave `publicKey` empty during early development; checksum verification 
 ## Transactional flow
 
 1. Manifest fetched and validated; artifact selected for the current platform.
-2. Installer downloaded to `%APPDATA%\com.skyandbeyond.launcher\updates\`.
+2. Installer downloaded to the launcher's `updates/` directory (`%APPDATA%\com.skyandbeyond.launcher\updates\` on Windows, `~/Library/Application Support/com.skyandbeyond.launcher/updates/` on macOS).
 3. Size and SHA-256 verified; optional Ed25519 verified.
-4. External `snb-updater` sidecar starts. It copies itself out of the installation directory on Windows so it cannot be overwritten while running.
-5. Existing launcher directory is copied to `%APPDATA%\com.skyandbeyond.launcher\update-backups\app-<version>-<timestamp>`.
-6. NSIS installer runs silently.
-7. New launcher starts with `--snb-update-run=<id>`.
+4. External `snb-updater` sidecar starts. On every platform it copies itself out of the installation directory, so replacing the launcher cannot overwrite the helper while it runs.
+5. Existing launcher directory is copied to `update-backups/app-<version>-<timestamp>`.
+6. Windows: NSIS installer runs silently. macOS: the `.dmg` is mounted, the new `Sky & Beyond.app` is copied with `ditto` next to the old bundle and then swapped into place.
+7. New launcher starts with `--snb-update-run=<id>` (`open -n` on macOS).
 8. The UI calls the health command once bootstrap succeeds; the helper sees `update-health.json`.
-9. On success, the helper exits and keeps the previous-version backup for emergency use.
-10. On installer failure, missing health marker (120 seconds) or startup failure, the helper restores the backup and relaunches the previous version.
+9. On success, the helper exits and keeps the newest two previous-version backups for emergency use; older ones are pruned.
+10. On installer failure, missing health marker (120 seconds) or startup failure, the helper restores the backup and relaunches the previous version. On macOS the previous `.app` is renamed back; if `/Applications` is not writable, the disk image is opened so the player can install manually.
 
-Logs: `<launcher data>\logs\updater.log`.
+Logs: `<launcher data>/logs/updater.log`.
 
 ## Emergency owner rollback
 
@@ -86,7 +104,7 @@ Use this when a published version passed its health check but is functionally ba
 4. Update `launcher/update-manifest.json` to the fixed version. Clients that installed the bad build will see the mandatory update on next launch.
 5. If the bad build cannot start, players can install the previous installer manually from GitHub Releases. The automatic helper backup is at:
    - `%APPDATA%\com.skyandbeyond.launcher\update-backups\` (Windows)
-   - the equivalent app-data directory on other platforms.
+   - `~/Library/Application Support/com.skyandbeyond.launcher/update-backups/` (macOS)
 6. If the update service is down, the launcher intentionally blocks; restore Pages availability rather than instructing players to bypass it.
 7. Record the incident in the repository release notes, preserve logs, and rotate signing keys only if a private key was compromised.
 

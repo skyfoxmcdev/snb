@@ -569,9 +569,7 @@ mod tests {
 
     #[test]
     fn network_failure_is_reported_as_such() {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = listener.local_addr().unwrap().port();
-        drop(listener);
+        let port = crate::test_support::refusing_port();
         let dir = tempfile::tempdir().unwrap();
         let downloader = Downloader::new().unwrap();
         let error = downloader

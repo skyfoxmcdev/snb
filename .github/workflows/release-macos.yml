@@ -1,0 +1,84 @@
+name: macOS release
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    # macos-14 was retired by GitHub on 2 November 2026; macos-15 is the
+    # current arm64 image. The x86_64 slice is cross-compiled on it.
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+      - run: npm ci
+      - name: Frontend build
+        run: npm run build
+      - name: Tests
+        run: cargo test -p snb-core -p snb-updater
+      - name: Build universal updater sidecar
+        run: npm run sidecar:universal
+      # Developer ID signing and notarization are optional but recommended.
+      # Add all of these repository secrets together; Tauri fails the build
+      # with MissingTeamId when APPLE_ID is set without APPLE_TEAM_ID, so do
+      # not enable a partial set. Unset secrets keep the build unsigned.
+      #   APPLE_CERTIFICATE, APPLE_CERTIFICATE_PASSWORD,
+      #   APPLE_SIGNING_IDENTITY, APPLE_TEAM_ID,
+      #   APPLE_ID, APPLE_PASSWORD
+      # The App Store Connect API key trio (APPLE_API_KEY, APPLE_API_ISSUER,
+      # APPLE_API_KEY_PATH) can replace APPLE_ID/APPLE_PASSWORD.
+      - name: Build universal DMG
+        run: npm run tauri build -- --target universal-apple-darwin --bundles dmg
+      - name: Collect DMG
+        run: |
+          mkdir -p artifacts
+          version=$(node -p "require('./package.json').version")
+          dmg=$(ls target/universal-apple-darwin/release/bundle/dmg/*.dmg | head -1)
+          if [ -z "$dmg" ]; then echo "No DMG was produced." >&2; exit 1; fi
+          cp "$dmg" "artifacts/Sky-and-Beyond_${version}_universal.dmg"
+          ls -l artifacts
+      - name: Verify the disk image
+        run: |
+          set -euo pipefail
+          dmg="artifacts/Sky-and-Beyond_$(node -p "require('./package.json').version")_universal.dmg"
+          mount=$(mktemp -d)
+          hdiutil attach "$dmg" -nobrowse -readonly -mountpoint "$mount"
+          trap 'hdiutil detach "$mount" -force || true' EXIT
+          app="$mount/Sky & Beyond.app"
+          test -d "$app" || { echo "missing Sky & Beyond.app"; exit 1; }
+          executable=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")
+          test -x "$app/Contents/MacOS/$executable" || { echo "missing $executable"; exit 1; }
+          test -x "$app/Contents/MacOS/snb-updater" || { echo "missing the updater sidecar"; exit 1; }
+          echo "bundle executable: $executable"
+          echo "minimum system version: $(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$app/Contents/Info.plist")"
+          for binary in "$app/Contents/MacOS/$executable" "$app/Contents/MacOS/snb-updater"; do
+            archs=$(lipo -archs "$binary")
+            echo "$(basename "$binary"): $archs"
+            echo "$archs" | grep -q arm64
+            echo "$archs" | grep -q x86_64
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sky-and-beyond-macos-dmg
+          path: artifacts/*.dmg
+          if-no-files-found: error
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: artifacts/*.dmg
+          generate_release_notes: true
