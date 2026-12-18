@@ -136,16 +136,20 @@ Run the manual checklist on a clean Linux desktop:
 ## GitHub Actions
 
 - `.github/workflows/release.yml` — **Build and release**. Runs on every push to
-  `main`/`master`, every pull request, every `v*` tag and manual dispatch.
+  `main`/`master`, every pull request, every `v*` tag, every `release/v*` branch
+  and manual dispatch.
   - `version` checks that `package.json`, `src-tauri/tauri.conf.json` and the
-    Cargo workspace version agree; on a tag it also requires `v<version>`.
+    Cargo workspace version agree; on a tag it also requires `v<version>`, and
+    on a `release/v*` branch it requires `release/v<version>`.
   - `windows`, `macos` and `linux` build and test their package in parallel and
     upload it as a workflow artifact. The macOS job verifies and boots the DMG;
     the Linux job verifies and boots the AppImage.
-  - `publish` runs only for `v*` tags, after all three build jobs succeed. It
-    verifies that all three named assets exist and creates or updates one GitHub
-    Release with them. A failed platform build therefore blocks the release
-    instead of publishing a partial one.
+  - `publish` runs for `v*` tags and `release/v*` branches, after all three build
+    jobs succeed. It verifies that all three named assets exist and creates or
+    updates one GitHub Release with them. A failed platform build therefore
+    blocks the release instead of publishing a partial one. Pushing a
+    `release/vX.Y.Z` branch also lets the job create the matching `vX.Y.Z` tag
+    at that commit, for maintainers or tools that cannot push tags directly.
 - `.github/workflows/ci.yml` — quick Linux tests/compile and macOS compile on
   pushes and pull requests.
 - `.github/workflows/pages.yml` — publishes `repository/` to GitHub Pages.
@@ -173,9 +177,16 @@ GitHub Actions).
    git push origin v0.4.0
    ```
 
-   The workflow checks the tag against the version files, rebuilds all three
-   platforms and publishes the GitHub Release only when Windows, macOS and Linux
-   all succeed.
+   Alternatively push a release branch at that commit:
+
+   ```bash
+   git push origin HEAD:release/v0.4.0
+   ```
+
+   The workflow checks the tag or branch name against the version files,
+   rebuilds all three platforms and publishes the GitHub Release (and, for a
+   release branch, the matching tag) only when Windows, macOS and Linux all
+   succeed.
 4. Download the three release assets and update the update manifest for every
    platform key:
 

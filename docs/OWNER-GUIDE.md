@@ -153,7 +153,7 @@ The included workflow is the reproducible build path; test each package on a cle
 
 1. Set the launcher version in `package.json`, `package-lock.json`, `Cargo.toml` workspace/package files, `Cargo.lock` and `src-tauri/tauri.conf.json`; keep every file identical.
 2. Push the commit to `main` and wait for the `Build and release` workflow to pass Windows, macOS and Linux.
-3. Push the tag `vX.Y.Z`. The workflow verifies the tag against the version files, builds all three packages again and publishes **one** GitHub Release with the `.exe`, the `.dmg` and the `.AppImage` only after all three jobs succeed.
+3. Push the tag `vX.Y.Z` (or push a `release/vX.Y.Z` branch if you cannot push tags). The workflow verifies the name against the version files, builds all three packages again and publishes **one** GitHub Release with the `.exe`, the `.dmg` and the `.AppImage` only after all three jobs succeed. On a `release/vX.Y.Z` branch the publish job also creates the `vX.Y.Z` tag.
 4. Download the three release assets; do not hand-write hashes. `scripts/prepare-release.mjs` computes SHA-256 and size and updates one platform entry at a time:
    ```bash
    base="https://github.com/skyfoxmcdev/snb/releases/download/vX.Y.Z"

@@ -2,7 +2,9 @@ name: Build and release
 
 on:
   push:
-    branches: [main, master]
+    # `release/vX.Y.Z` lets the publish job create the tag and Release when the
+    # person or tool triggering the build cannot push tags directly.
+    branches: [main, master, "release/v*"]
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
@@ -46,10 +48,15 @@ jobs:
               raise SystemExit(
                   f"version mismatch: package.json={pkg} tauri.conf.json={tauri} Cargo.toml={cargo}"
               )
-          if os.environ.get("REF_TYPE") == "tag":
-              tag = os.environ.get("REF_NAME", "")
-              if tag != f"v{pkg}":
-                  raise SystemExit(f"tag {tag} does not match version v{pkg}")
+          ref_type = os.environ.get("REF_TYPE")
+          ref_name = os.environ.get("REF_NAME", "")
+          if ref_type == "tag" and ref_name != f"v{pkg}":
+              raise SystemExit(f"tag {ref_name} does not match version v{pkg}")
+          if ref_type == "branch" and ref_name.startswith("release/v"):
+              if ref_name != f"release/v{pkg}":
+                  raise SystemExit(
+                      f"release branch {ref_name} does not match version v{pkg}"
+                  )
           print(f"Version {pkg} is consistent across package.json, tauri.conf.json and Cargo.toml")
           with open(os.environ["GITHUB_OUTPUT"], "a") as out:
               out.write(f"version={pkg}\n")
@@ -344,7 +351,7 @@ jobs:
           if-no-files-found: error
 
   publish:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/heads/release/v')
     needs: [version, windows, macos, linux]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -367,6 +374,9 @@ jobs:
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: v${{ needs.version.outputs.version }}
+          target_commitish: ${{ github.sha }}
+          name: Sky & Beyond Launcher v${{ needs.version.outputs.version }}
           files: release-assets/*
           generate_release_notes: true
           fail_on_unmatched_files: true
