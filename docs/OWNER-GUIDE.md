@@ -6,7 +6,7 @@ This guide is for the Sky & Beyond project owner. It explains what must be confi
 
 There are three separate pieces:
 
-1. **Launcher repository** (this project): source code, Windows installer, macOS disk image, automatic updater helper.
+1. **Launcher repository** (this project): source code, Windows installer, universal macOS disk image, Linux AppImage, automatic updater helper.
 2. **GitHub Pages repository**: JSON files in `repository/` that players fetch at startup.
 3. **Server-side Playit/hosting service** (outside this project): publishes only the current public Playit endpoint.
 
@@ -108,11 +108,11 @@ If Pages is unavailable, the launcher uses the last valid cached configuration a
 
 ## 4. Build the installers
 
-Native packaging must run on the target operating system. Use one of:
+Native packaging runs on the target operating system. The recommended path is the unified GitHub Actions workflow `.github/workflows/release.yml`: it builds Windows, macOS and Linux on every push and pull request, and publishes one GitHub Release when a `v*` tag is pushed. Local packaging is also possible:
 
-- The included GitHub Actions workflows `.github/workflows/release-windows.yml` and `.github/workflows/release-macos.yml` (recommended).
-- A Windows 10/11 machine with Node.js 20+, Rust MSVC, and the Tauri 2 prerequisites.
+- A Windows 10/11 machine with Node.js 20+, Rust MSVC and the Tauri 2 prerequisites.
 - A Mac with the Xcode command line tools, Node.js 20+ and Rust.
+- A Linux machine with the Tauri 2 libraries (WebKitGTK 4.1, GTK 3, librsvg, patchelf, OpenSSL), Node.js 20+ and Rust.
 
 On Windows:
 
@@ -136,31 +136,36 @@ npm run tauri build -- --target universal-apple-darwin --bundles dmg
 
 The universal disk image is written under `target/universal-apple-darwin/release/bundle/dmg/`. It runs on Apple Silicon and Intel Macs; `snb-updater` is bundled inside `Sky & Beyond.app/Contents/MacOS/`.
 
-The included workflows are the reproducible build paths; test each installer on a clean machine of that platform (Windows VM, and both Mac architectures where possible) before wide distribution.
+On Linux:
+
+```bash
+npm ci
+npm run build
+npm run sidecar
+npm run tauri build -- --bundles appimage
+```
+
+The AppImage is written under `target/release/bundle/appimage/`. `snb-updater` is bundled next to the launcher and replaces the AppImage file during updates. Linux releases are AppImage only; `.deb` is not published because the non-elevated updater cannot install it.
+
+The included workflow is the reproducible build path; test each package on a clean machine of that platform before wide distribution.
 
 ## 5. Publish a release and update manifest
 
-1. Set the launcher version in `package.json`, `Cargo.toml` workspace/package files and `src-tauri/tauri.conf.json`; keep every file identical.
-2. Build and test the installers on Windows and macOS.
-3. Upload the `.exe` and the `.dmg` to a GitHub Release.
-4. Compute SHA-256 and size:
+1. Set the launcher version in `package.json`, `package-lock.json`, `Cargo.toml` workspace/package files, `Cargo.lock` and `src-tauri/tauri.conf.json`; keep every file identical.
+2. Push the commit to `main` and wait for the `Build and release` workflow to pass Windows, macOS and Linux.
+3. Push the tag `vX.Y.Z`. The workflow verifies the tag against the version files, builds all three packages again and publishes **one** GitHub Release with the `.exe`, the `.dmg` and the `.AppImage` only after all three jobs succeed.
+4. Download the three release assets; do not hand-write hashes. `scripts/prepare-release.mjs` computes SHA-256 and size and updates one platform entry at a time:
    ```bash
-   sha256sum "Sky-and-Beyond_x.y.z_x64-setup.exe"
-   stat -c %s "Sky-and-Beyond_x.y.z_x64-setup.exe"
+   base="https://github.com/skyfoxmcdev/snb/releases/download/vX.Y.Z"
+   node scripts/prepare-release.mjs "Sky-and-Beyond_X.Y.Z_x64-setup.exe" X.Y.Z "$base/Sky-and-Beyond_X.Y.Z_x64-setup.exe" stable windows-x86_64
+   node scripts/prepare-release.mjs "Sky-and-Beyond_X.Y.Z_universal.dmg" X.Y.Z "$base/Sky-and-Beyond_X.Y.Z_universal.dmg" stable macos-aarch64
+   node scripts/prepare-release.mjs "Sky-and-Beyond_X.Y.Z_universal.dmg" X.Y.Z "$base/Sky-and-Beyond_X.Y.Z_universal.dmg" stable macos-x86_64
+   node scripts/prepare-release.mjs "Sky-and-Beyond_X.Y.Z_amd64.AppImage" X.Y.Z "$base/Sky-and-Beyond_X.Y.Z_amd64.AppImage" stable linux-x86_64
    ```
-   On Windows PowerShell:
-   ```powershell
-   Get-FileHash -Algorithm SHA256 .\setup.exe
-   (Get-Item .\setup.exe).Length
-   ```
-   On macOS:
-   ```bash
-   shasum -a 256 "Sky-and-Beyond_x.y.z_universal.dmg"
-   stat -f%z "Sky-and-Beyond_x.y.z_universal.dmg"
-   ```
-5. Update `repository/launcher/update-manifest.json` with the **new** version, minimum version, exact HTTPS URL, size, SHA-256 and filename **for every platform**. The universal DMG is published under both `macos-aarch64` and `macos-x86_64`; `node scripts/prepare-release.mjs <artifact> <version> <url> stable <platform>` writes one entry at a time.
-6. Optional: sign the installer and put the base64 Ed25519 signature in `signature`. Verify the public key in `launcher-config.json`.
-7. Commit the manifest. Launch the old version once to verify the mandatory update prompt.
+   The universal DMG is published under both `macos-aarch64` and `macos-x86_64`. The script warns when a key is missing; finish all four entries before committing the new manifest version.
+5. Update `notes` in `repository/launcher/update-manifest.json` and the informational versions/notes in `repository/config/launcher.json` if desired.
+6. Optional: sign each package and put the base64 Ed25519 signature in its `signature` field. Verify the public key in `launcher-config.json`.
+7. Commit `repository/` so the Pages workflow deploys the manifest. Launch the old version once to verify the mandatory update prompt.
 
 If you publish the manifest before the installer URL is live, players will be blocked. If you publish a bad release, follow [UPDATES-AND-ROLLBACK.md](UPDATES-AND-ROLLBACK.md).
 
@@ -174,12 +179,12 @@ The update process:
 2. Check size, SHA-256 and optional Ed25519 signature.
 3. Start the external `snb-updater` helper.
 4. Back up the current launcher (the whole `.app` on macOS).
-5. Windows: run the NSIS package silently. macOS: mount the verified `.dmg`, copy the new `Sky & Beyond.app` next to the old bundle with `ditto`, and swap it into place.
-6. Start the new launcher with a run identifier (`open -n` on macOS).
+5. Windows: run the NSIS package silently. macOS: mount the verified `.dmg`, copy the new `Sky & Beyond.app` next to the old bundle with `ditto`, and swap it into place. Linux: copy the new `.AppImage` next to the old file and swap it into place; the running AppImage is never modified inside its read-only mount.
+6. Start the new launcher with a run identifier (`open -n` on macOS; the new AppImage file on Linux).
 7. Wait for the UI health marker (120 seconds).
-8. On failure, restore the backup, put the old `.app` back and relaunch it.
+8. On failure, restore the backup, put the old launcher back and relaunch it. Linux restores the previous `.AppImage` bytes.
 
-The newest two backups remain under `%APPDATA%\com.skyandbeyond.launcher\update-backups\` (Windows) or `~/Library/Application Support/com.skyandbeyond.launcher/update-backups/` (macOS). Updater logs are in the launcher data directory under `logs/updater.log`.
+The newest two backups remain under `%APPDATA%\com.skyandbeyond.launcher\update-backups\` (Windows), `~/Library/Application Support/com.skyandbeyond.launcher/update-backups/` (macOS) or `~/.local/share/com.skyandbeyond.launcher/update-backups/` (Linux). Updater logs are in the launcher data directory under `logs/updater.log`.
 
 If the update service itself is unavailable, the launcher blocks normal use with a clear error instead of silently bypassing the mandatory check. Settings/diagnostics can still be opened from the blocked screen (logs are accessible via the button).
 
@@ -226,12 +231,9 @@ The custom build has **no pinned-mod-id feature**. Do not claim in-game that cli
 
 ## 10. Linux
 
-Windows and macOS are supported distributions. The core engine, Tauri config, CI and UI are portable, but Linux is not packaged yet. To add it:
+Linux is supported as a portable x86_64 **AppImage**. `src-tauri/tauri.linux.conf.json` selects the AppImage bundle target, and the release workflow verifies and boots it in CI before publishing.
 
-1. Add a native Tauri bundle target (AppImage/deb) and platform icon.
-2. Add a platform-specific update artifact (`.AppImage`) to the manifest.
-3. Update `snb-updater` installation commands for that platform.
-4. Build and test on the target OS.
-5. Change `bundle.targets` only when a real tested build is ready.
-
-Do not advertise Linux support until those steps are complete.
+- Players need FUSE 2 (`libfuse2` on Ubuntu 22.04, `libfuse2t64` on Ubuntu 24.04). Without FUSE they can run the AppImage with `APPIMAGE_EXTRACT_AND_RUN=1` or extract it with `--appimage-extract`.
+- Publish the AppImage under `linux-x86_64` in the update manifest. Its filename must end in `.AppImage`.
+- The updater only supports replacing an AppImage in place. A launcher started from an extracted directory refuses the automatic update. `.deb` and `.rpm` are not published because they require an elevated package-manager update flow.
+- Player data defaults to `~/.skyandbeyond`; launcher data, updates and backups live under `~/.local/share/com.skyandbeyond.launcher/`.

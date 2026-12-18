@@ -656,7 +656,19 @@ async fn install_update(
     let run_id = format!("{}-{}", now_ms(), std::process::id());
     let log_path = state.logger.logs_dir().join("updater.log");
     let backup_dir = snb_core::updater::backup_root(&data_dir);
-    std::process::Command::new(&helper)
+    // On Linux the launcher runs from a read-only AppImage mount. The helper
+    // needs the real `.AppImage` file path, which the AppImage runtime exports
+    // in APPIMAGE, to replace it in place.
+    let app_image = if cfg!(target_os = "linux") {
+        std::env::var_os("APPIMAGE")
+            .filter(|value| !value.is_empty())
+            .map(PathBuf::from)
+            .filter(|path| path.is_file())
+    } else {
+        None
+    };
+    let mut updater = std::process::Command::new(&helper);
+    updater
         .arg("--installer").arg(&staged)
         .arg("--app-exe").arg(&exe)
         .arg("--app-dir").arg(&app_dir)
@@ -664,7 +676,11 @@ async fn install_update(
         .arg("--backup-dir").arg(&backup_dir)
         .arg("--run-id").arg(&run_id)
         .arg("--expected-version").arg(&expected_version)
-        .arg("--log").arg(&log_path)
+        .arg("--log").arg(&log_path);
+    if let Some(app_image) = &app_image {
+        updater.arg("--app-image").arg(app_image);
+    }
+    updater
         .spawn()
         .map_err(|error| UserError::with_detail("update_helper_failed", error.to_string()))?;
     logger.info("update", "Transactional updater started; closing the current launcher");

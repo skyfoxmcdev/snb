@@ -13,7 +13,7 @@
 | Data | Default location |
 | --- | --- |
 | Launcher settings/logs/cache/update staging | OS app-data directory for `com.skyandbeyond.launcher` |
-| Dedicated Minecraft instance | `~/.skyandbeyond` on Windows, `~/Library/Application Support/Sky & Beyond/instance` on macOS (player-selectable) |
+| Dedicated Minecraft instance | `~/.skyandbeyond` on Windows and Linux, `~/Library/Application Support/Sky & Beyond/instance` on macOS (player-selectable) |
 | Worlds and backups | `<instance>/saves`, `<instance>/snb-backups` |
 | Minecraft/NeoForge libraries/assets | `<instance>/versions`, `libraries`, `assets` |
 | Launcher-managed marker/cache | `<instance>/.snb` |
@@ -42,6 +42,7 @@ A single installation orchestrator runs ten idempotent steps: prepare, Java, Min
 - `backups`: validated zip snapshots, retention, staging and transactional restore.
 - `diagnostics`: local redacted zip export.
 - `updater`: manifest, semver decisions, SHA-256 + optional Ed25519, staging and health markers.
+- `snb-updater`: external transactional helper. Windows runs the NSIS installer, macOS swaps the `.app` bundle from the verified DMG, and Linux replaces the running `.AppImage` file in place; each path keeps a backup, checks UI health and rolls back on failure.
 - Tauri `main.rs`: state, commands, events, window lifecycle, sidecar handoff.
 
 ## Offline identity
@@ -67,5 +68,5 @@ Play verifies installation and Java, runs the integrity guard (blocking or auto-
 ## Constraints
 
 - Minecraft/NeoForge version changes require code-level testing; the runtime configuration is intentionally internal.
-- Windows and macOS are packaged. macOS uses a native overlay title bar, a universal `.app`/`.dmg` and a bundle-swap updater instead of an installer executable. Linux still needs bundle targets, a native package and updater adaptation.
+- Windows, macOS and Linux are packaged. macOS uses a native overlay title bar, a universal `.app`/`.dmg` and a bundle-swap updater instead of an installer executable. Linux ships as an x86_64 AppImage with an in-place file-swap updater; `.deb`/`.rpm` packages are not published because they need an elevated package-manager update flow.
 - The custom AutoModpack build does not expose pinned mod IDs; local/server conflict prevention is not claimed.

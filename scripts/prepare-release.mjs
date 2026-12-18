@@ -6,7 +6,7 @@ const [, , installerArg, version, url, channel = "stable", platform = "windows-x
   process.argv;
 if (!installerArg || !version || !url) {
   console.error(
-    "Usage: node scripts/prepare-release.mjs <installer> <version> <https-url> [stable|beta] [windows-x86_64|macos-aarch64|macos-x86_64]",
+    "Usage: node scripts/prepare-release.mjs <installer> <version> <https-url> [stable|beta] [windows-x86_64|macos-aarch64|macos-x86_64|linux-x86_64]",
   );
   process.exit(2);
 }
@@ -65,7 +65,7 @@ manifest.platforms[platform] = {
   signature,
   fileName: basename(installer),
 };
-const expected = ["windows-x86_64", "macos-aarch64", "macos-x86_64"];
+const expected = ["windows-x86_64", "macos-aarch64", "macos-x86_64", "linux-x86_64"];
 const missing = expected.filter((key) => !manifest.platforms[key]);
 if (missing.length) {
   console.warn(

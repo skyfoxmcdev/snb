@@ -89,3 +89,12 @@ The launcher finds Java 21 in `/Library/Java/JavaVirtualMachines`,
 `~/Library/Java/JavaVirtualMachines`, Homebrew (`/opt/homebrew/opt/openjdk@21` or
 `/usr/local/opt/openjdk@21`), SDKMAN and `JAVA_HOME`. Select the `java` binary
 inside `Contents/Home/bin` if you installed a JDK somewhere else.
+
+## Linux AppImage
+
+- Make the file executable (`chmod +x Sky-and-Beyond_*.AppImage`) before launching it.
+- If the desktop reports that FUSE is missing, install FUSE 2 (`libfuse2` on Ubuntu 22.04, `libfuse2t64` on Ubuntu 24.04) or launch with `APPIMAGE_EXTRACT_AND_RUN=1`.
+- On a headless machine or a desktop without GPU compositing, try `WEBKIT_DISABLE_COMPOSITING_MODE=1` before starting the AppImage.
+- Keep the AppImage in a folder your user can write to; the mandatory update replaces the AppImage file next to itself.
+- A launcher started from an extracted folder cannot update in place and refuses the automatic update. Run the AppImage file directly instead.
+- Linux updates use the `.AppImage` artifact only. `.deb` packages are not published; if the manifest entry is missing, see **Launcher update is blocked** above.

@@ -9,12 +9,15 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 struct Args {
     installer: PathBuf,
     app_exe: PathBuf,
-    // Only the cross-platform installer path replaces a directory tree; on
-    // macOS the whole .app bundle is swapped instead.
-    #[cfg_attr(target_os = "macos", allow(dead_code))]
+    // Only the Windows installer path replaces a directory tree; macOS swaps
+    // the whole .app bundle and Linux replaces the AppImage file itself.
+    #[cfg_attr(not(windows), allow(dead_code))]
     app_dir: PathBuf,
     data_dir: PathBuf,
     backup_dir: PathBuf,
+    // Only Linux AppImage updates replace the AppImage file in place.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    app_image: Option<PathBuf>,
     run_id: String,
     expected_version: String,
     log_path: PathBuf,
@@ -41,6 +44,7 @@ fn parse_args() -> Result<Args, String> {
         app_dir: required("app-dir")?,
         data_dir: required("data-dir")?,
         backup_dir: required("backup-dir")?,
+        app_image: map.get("app-image").map(PathBuf::from),
         run_id: map.get("run-id").cloned().ok_or("missing --run-id")?,
         expected_version: map
             .get("expected-version")
@@ -83,7 +87,7 @@ fn copy_tree(src: &Path, dst: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(windows)]
 fn create_backup(args: &Args) -> Result<PathBuf, String> {
     let backup = args.backup_dir.join(format!(
         "app-{}-{}",
@@ -102,7 +106,7 @@ fn create_backup(args: &Args) -> Result<PathBuf, String> {
     Ok(backup)
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(windows)]
 fn run_installer(args: &Args) -> Result<(), String> {
     let mut last_error = String::new();
     for attempt in 0..8 {
@@ -139,6 +143,7 @@ fn health_ok(data_dir: &Path, run_id: &str, expected_version: &str) -> bool {
     text.contains(run_id) && text.contains(expected_version)
 }
 
+#[cfg_attr(target_os = "linux", allow(dead_code))]
 fn launch_app(args: &Args) -> Result<(), String> {
     let _ = fs::remove_file(args.data_dir.join("update-health.json"));
     #[cfg(target_os = "macos")]
@@ -160,7 +165,11 @@ fn launch_app(args: &Args) -> Result<(), String> {
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod macos;
 
-#[cfg(not(target_os = "macos"))]
+/// Linux AppImage updates replace the AppImage file in place.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+mod appimage;
+
+#[cfg(windows)]
 fn restore_backup(backup: &Path, app_dir: &Path) -> Result<(), String> {
     for entry in fs::read_dir(app_dir)
         .map_err(|error| format!("cannot read app dir: {error}"))?
@@ -230,7 +239,22 @@ fn main() {
     #[cfg(target_os = "macos")]
     macos::update(&args);
 
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "linux")]
+    {
+        // A launcher launched from an extracted directory has no AppImage
+        // file to replace safely. Refuse instead of touching the system.
+        if args.app_image.is_none() {
+            log(
+                &args.log_path,
+                "the launcher is not running from an AppImage; refusing in-place update",
+            );
+            let _ = Command::new(&args.app_exe).spawn();
+            std::process::exit(7);
+        }
+        appimage::update(&args);
+    }
+
+    #[cfg(windows)]
     run_installer_flow(&args);
 }
 
@@ -256,7 +280,13 @@ fn prune_backups(backup_dir: &Path, keep: usize) {
     let mut backups: Vec<(SystemTime, PathBuf)> = entries
         .flatten()
         .map(|entry| entry.path())
-        .filter(|path| path.is_dir())
+        .filter(|path| {
+            path.file_name()
+                .and_then(|name| name.to_str())
+                .map(|name| name.starts_with("app-"))
+                .unwrap_or(false)
+        })
+        .filter(|path| path.is_dir() || path.is_file())
         .filter_map(|path| {
             let modified = fs::metadata(&path).ok()?.modified().ok()?;
             Some((modified, path))
@@ -265,13 +295,17 @@ fn prune_backups(backup_dir: &Path, keep: usize) {
     backups.sort_by_key(|(modified, _)| *modified);
     let excess = backups.len().saturating_sub(keep);
     for (_, path) in backups.into_iter().take(excess) {
-        let _ = fs::remove_dir_all(path);
+        if path.is_dir() {
+            let _ = fs::remove_dir_all(path);
+        } else {
+            let _ = fs::remove_file(path);
+        }
     }
 }
 
-/// Windows and Linux run the downloaded installer next to the launcher and
-/// restore a file-tree backup when the new build does not start.
-#[cfg(not(target_os = "macos"))]
+/// Windows runs the downloaded NSIS installer and restores a file-tree backup
+/// when the new build does not start. Linux uses the AppImage path instead.
+#[cfg(windows)]
 fn run_installer_flow(args: &Args) -> ! {
     let backup = match create_backup(args) {
         Ok(backup) => backup,
@@ -510,6 +544,7 @@ mod tests {
             fs::write(backup.join("launcher"), b"x").unwrap();
             thread::sleep(Duration::from_millis(20));
         }
+        fs::write(dir.path().join("unrelated.txt"), b"keep me").unwrap();
         prune_backups(dir.path(), 2);
         let mut left: Vec<String> = fs::read_dir(dir.path())
             .unwrap()
@@ -517,6 +552,171 @@ mod tests {
             .map(|entry| entry.file_name().to_string_lossy().to_string())
             .collect();
         left.sort();
-        assert_eq!(left, vec!["app-2".to_string(), "app-3".to_string()]);
+        assert_eq!(
+            left,
+            vec![
+                "app-2".to_string(),
+                "app-3".to_string(),
+                "unrelated.txt".to_string()
+            ]
+        );
+    }
+
+    #[test]
+    fn prunes_old_appimage_file_backups() {
+        let dir = tempfile::tempdir().unwrap();
+        for index in 0..4 {
+            let backup = dir.path().join(format!("app-{index}.AppImage"));
+            fs::write(&backup, b"x").unwrap();
+            thread::sleep(Duration::from_millis(20));
+        }
+        prune_backups(dir.path(), 2);
+        let mut left: Vec<String> = fs::read_dir(dir.path())
+            .unwrap()
+            .flatten()
+            .map(|entry| entry.file_name().to_string_lossy().to_string())
+            .collect();
+        left.sort();
+        assert_eq!(
+            left,
+            vec![
+                "app-2.AppImage".to_string(),
+                "app-3.AppImage".to_string()
+            ]
+        );
+    }
+
+    #[test]
+    fn accepts_only_appimage_update_artifacts_for_linux() {
+        assert!(appimage::is_appimage_artifact(
+            "Sky-and-Beyond_0.4.0_amd64.AppImage"
+        ));
+        assert!(appimage::is_appimage_artifact(
+            "Sky-and-Beyond_0.4.0_amd64.AppImage.verified"
+        ));
+        assert!(appimage::is_appimage_artifact("launcher.appimage"));
+        assert!(!appimage::is_appimage_artifact("launcher.deb"));
+        assert!(!appimage::is_appimage_artifact("setup.exe"));
+        assert!(!appimage::is_appimage_artifact("Sky-and-Beyond.app.tar.gz"));
+    }
+
+    #[test]
+    fn swaps_an_appimage_and_restores_the_previous_copy() {
+        let dir = tempfile::tempdir().unwrap();
+        let install = dir.path().join("Applications");
+        let backup_dir = dir.path().join("backups");
+        fs::create_dir_all(&install).unwrap();
+        let app_image = install.join("Sky-and-Beyond.AppImage");
+        fs::write(&app_image, b"old launcher").unwrap();
+        let installer = dir
+            .path()
+            .join("Sky-and-Beyond_0.4.0_amd64.AppImage.verified");
+        fs::write(&installer, b"new launcher").unwrap();
+
+        let backup =
+            appimage::install_appimage_with_stamp(&app_image, &installer, &backup_dir, "test")
+                .unwrap();
+
+        assert_eq!(fs::read(&app_image).unwrap(), b"new launcher");
+        assert_eq!(fs::read(&backup).unwrap(), b"old launcher");
+        assert_eq!(
+            backup.file_name().and_then(|name| name.to_str()),
+            Some("app-test.AppImage")
+        );
+        let leftovers: Vec<String> = fs::read_dir(&install)
+            .unwrap()
+            .flatten()
+            .map(|entry| entry.file_name().to_string_lossy().to_string())
+            .filter(|name| name.starts_with('.'))
+            .collect();
+        assert!(leftovers.is_empty(), "leftovers: {leftovers:?}");
+
+        appimage::restore_appimage(&backup, &app_image).unwrap();
+        assert_eq!(fs::read(&app_image).unwrap(), b"old launcher");
+        let leftovers: Vec<String> = fs::read_dir(&install)
+            .unwrap()
+            .flatten()
+            .map(|entry| entry.file_name().to_string_lossy().to_string())
+            .filter(|name| name.starts_with('.'))
+            .collect();
+        assert!(leftovers.is_empty(), "leftovers after restore: {leftovers:?}");
+    }
+
+    #[test]
+    fn keeps_the_appimage_when_the_swap_cannot_move_it_aside() {
+        let dir = tempfile::tempdir().unwrap();
+        let install = dir.path().join("Applications");
+        let backup_dir = dir.path().join("backups");
+        fs::create_dir_all(&install).unwrap();
+        let app_image = install.join("Sky-and-Beyond.AppImage");
+        fs::write(&app_image, b"old launcher").unwrap();
+        let installer = dir
+            .path()
+            .join("Sky-and-Beyond_0.4.0_amd64.AppImage.verified");
+        fs::write(&installer, b"new launcher").unwrap();
+        let occupied = install.join(".Sky-and-Beyond.AppImage.snb-update-previous-locked.tmp");
+        fs::create_dir_all(&occupied).unwrap();
+        fs::write(occupied.join("busy"), b"x").unwrap();
+
+        let error = appimage::install_appimage_with_stamp(
+            &app_image,
+            &installer,
+            &backup_dir,
+            "locked",
+        )
+        .unwrap_err();
+
+        assert!(error.contains("moved aside"), "unexpected error: {error}");
+        assert_eq!(fs::read(&app_image).unwrap(), b"old launcher");
+        assert!(
+            !install
+                .join(".Sky-and-Beyond.AppImage.snb-update-locked.tmp")
+                .exists(),
+            "the staged copy must not be left in the install directory"
+        );
+        assert!(
+            !backup_dir.join("app-locked.AppImage").exists(),
+            "the failed swap must not leave a backup behind"
+        );
+    }
+
+    #[test]
+    fn refuses_a_non_appimage_update_package() {
+        let dir = tempfile::tempdir().unwrap();
+        let app_image = dir.path().join("Sky-and-Beyond.AppImage");
+        fs::write(&app_image, b"old launcher").unwrap();
+        let installer = dir.path().join("Sky-and-Beyond_0.4.0_amd64.deb");
+        fs::write(&installer, b"debian package").unwrap();
+
+        let error = appimage::install_appimage_with_stamp(
+            &app_image,
+            &installer,
+            &dir.path().join("backups"),
+            "deb",
+        )
+        .unwrap_err();
+
+        assert!(error.contains("unsupported"), "unexpected error: {error}");
+        assert_eq!(fs::read(&app_image).unwrap(), b"old launcher");
+    }
+
+    #[test]
+    fn removes_interrupted_appimage_swap_leftovers() {
+        let dir = tempfile::tempdir().unwrap();
+        let app_image = dir.path().join("Sky-and-Beyond.AppImage");
+        fs::write(&app_image, b"launcher").unwrap();
+        let staged = dir.path().join(".Sky-and-Beyond.AppImage.snb-update-1-1.tmp");
+        let previous = dir.path().join(".Sky-and-Beyond.AppImage.snb-update-previous-1-1.tmp");
+        let unrelated = dir.path().join(".other.tmp");
+        fs::write(&staged, b"x").unwrap();
+        fs::write(&previous, b"x").unwrap();
+        fs::write(&unrelated, b"x").unwrap();
+
+        appimage::remove_swap_leftovers(&app_image);
+
+        assert!(!staged.exists());
+        assert!(!previous.exists());
+        assert!(unrelated.exists());
+        assert!(app_image.exists());
     }
 }

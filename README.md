@@ -2,7 +2,7 @@
 
 Official desktop launcher for the **Sky & Beyond** Minecraft server. It installs a dedicated Minecraft **1.21.1** / NeoForge **21.1.248** / Java **21** instance, keeps the server address up to date from public GitHub Pages JSON, and manages mods, content, worlds, backups and diagnostics without touching the player's `.minecraft` folder.
 
-The launcher is packaged as a Windows NSIS installer and as a universal macOS disk image (Apple Silicon and Intel in one `.app`). Both are built from the same source by the GitHub Actions workflows in this repository; `release-macos.yml` produces and verifies the DMG.
+The launcher is packaged as a Windows NSIS installer, a universal macOS disk image (Apple Silicon and Intel in one `.app`) and a Linux x86_64 AppImage. All three are built from the same source by `.github/workflows/release.yml`: every push to `main` and every pull request builds the three packages, and a `v*` tag publishes one GitHub Release after all three builds pass. The macOS DMG and Linux AppImage are also booted in CI until the UI writes its health marker.
 
 ## Player experience
 
@@ -45,7 +45,7 @@ cargo check --workspace
 npm run tauri dev             # desktop development
 ```
 
-On Windows, `npm run sidecar && npm run tauri build` produces the NSIS `.exe` installer under `target/release/bundle/nsis/`. On macOS, `npm run sidecar && npm run tauri build -- --bundles dmg` produces `target/release/bundle/dmg/*.dmg`; `npm run sidecar:universal` followed by `npm run tauri build -- --target universal-apple-darwin --bundles dmg` builds the single universal disk image used for releases. The included Windows and macOS workflows build the same installers in CI. See [docs/RELEASE.md](docs/RELEASE.md).
+On Windows, `npm run sidecar && npm run tauri build` produces the NSIS `.exe` installer under `target/release/bundle/nsis/`. On macOS, `npm run sidecar && npm run tauri build -- --bundles dmg` produces `target/release/bundle/dmg/*.dmg`; `npm run sidecar:universal` followed by `npm run tauri build -- --target universal-apple-darwin --bundles dmg` builds the single universal disk image used for releases. On Linux, `npm run sidecar && npm run tauri build -- --bundles appimage` produces the portable `.AppImage` under `target/release/bundle/appimage/`; the updater replaces this file in place, so Linux releases are AppImage only. `.github/workflows/release.yml` builds all three packages on every change and publishes them together on a version tag. See [docs/RELEASE.md](docs/RELEASE.md).
 
 ## Repository layout
 
@@ -55,7 +55,8 @@ crates/snb-updater/    external transactional update/rollback helper (Tauri side
 src-tauri/             Tauri commands, window lifecycle, packaging
 src/                   React 19 + TypeScript UI (FR/EN, themes)
 repository/            starter GitHub Pages JSON and asset folders
-docs/                  owner, architecture, remote-config, release and troubleshooting guides
+.github/workflows/     Build and release pipeline, CI and GitHub Pages deploy
+docs/                  owner, architecture, audit, remote-config, release and troubleshooting guides
 ```
 
 ## Before publishing
@@ -63,8 +64,8 @@ docs/                  owner, architecture, remote-config, release and troublesh
 1. `remoteBaseUrl` is set to the project Pages URL (`https://skyfoxmcdev.github.io/snb/`); update it if the repository is renamed.
 2. Enable GitHub Pages with **GitHub Actions** as the source; the `Pages` workflow publishes `repository/` (replace every `change-me` endpoint/asset URL).
 3. Set the update public key if signed updates are required, or leave it empty to require only SHA-256.
-4. Build the Windows installer and the universal macOS disk image in CI, then publish both with GitHub Releases.
-5. Update `repository/launcher/update-manifest.json` with the final version, size, hash and URL.
+4. Push the version commit to `main` (builds all three packages), then push a `vX.Y.Z` tag to publish the Windows installer, universal macOS DMG and Linux AppImage together in one GitHub Release.
+5. Update `repository/launcher/update-manifest.json` with the final version, size, hash and URL for `windows-x86_64`, `macos-aarch64`, `macos-x86_64` and `linux-x86_64`.
 
 See **docs/OWNER-GUIDE.md** for non-developer instructions.
 

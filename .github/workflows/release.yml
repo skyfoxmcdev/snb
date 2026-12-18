@@ -1,0 +1,372 @@
+name: Build and release
+
+on:
+  push:
+    branches: [main, master]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-and-release-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # One source of truth: a release tag must match every version field, and the
+  # publish job waits for all three platform builds before creating a Release.
+  version:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.versions.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Versions agree
+        id: versions
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          python3 - <<'PY'
+          import json, os, re
+          pkg = json.load(open("package.json"))["version"]
+          tauri = json.load(open("src-tauri/tauri.conf.json"))["version"]
+          match = re.search(
+              r'\[workspace\.package\][^[]*?version\s*=\s*"([^"]+)"',
+              open("Cargo.toml").read(),
+              re.S,
+          )
+          if not match:
+              raise SystemExit("could not read the workspace version from Cargo.toml")
+          cargo = match.group(1)
+          if not pkg == tauri == cargo:
+              raise SystemExit(
+                  f"version mismatch: package.json={pkg} tauri.conf.json={tauri} Cargo.toml={cargo}"
+              )
+          if os.environ.get("REF_TYPE") == "tag":
+              tag = os.environ.get("REF_NAME", "")
+              if tag != f"v{pkg}":
+                  raise SystemExit(f"tag {tag} does not match version v{pkg}")
+          print(f"Version {pkg} is consistent across package.json, tauri.conf.json and Cargo.toml")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              out.write(f"version={pkg}\n")
+          PY
+
+  windows:
+    needs: version
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: npm ci
+      - name: Frontend build
+        run: npm run build
+      - name: Tests
+        run: cargo test -p snb-core -p snb-updater
+      - name: Build updater sidecar
+        run: npm run sidecar
+      - name: Build NSIS installer
+        run: npm run tauri build
+      - name: Collect installer
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path artifacts | Out-Null
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $installer = Get-ChildItem "target/release/bundle/nsis/*.exe" | Select-Object -First 1
+          if (-not $installer) { throw "No NSIS installer was produced." }
+          Copy-Item $installer.FullName "artifacts/Sky-and-Beyond_${version}_x64-setup.exe"
+          Get-ChildItem artifacts
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sky-and-beyond-windows-installer
+          path: artifacts/*.exe
+          if-no-files-found: error
+
+  macos:
+    needs: version
+    # macos-14 was retired by GitHub on 2 November 2026; macos-15 is the
+    # current arm64 image. The x86_64 slice is cross-compiled on it.
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+      - run: npm ci
+      - name: Frontend build
+        run: npm run build
+      - name: Tests
+        run: cargo test -p snb-core -p snb-updater
+      - name: Build universal updater sidecar
+        run: npm run sidecar:universal
+      # Developer ID signing and notarization are optional but recommended.
+      # Add all of these repository secrets together; Tauri fails the build
+      # with MissingTeamId when APPLE_ID is set without APPLE_TEAM_ID, so do
+      # not enable a partial set. Unset secrets keep the build unsigned.
+      #   APPLE_CERTIFICATE, APPLE_CERTIFICATE_PASSWORD,
+      #   APPLE_SIGNING_IDENTITY, APPLE_TEAM_ID,
+      #   APPLE_ID, APPLE_PASSWORD
+      # The App Store Connect API key trio (APPLE_API_KEY, APPLE_API_ISSUER,
+      # APPLE_API_KEY_PATH) can replace APPLE_ID/APPLE_PASSWORD.
+      - name: Export Apple signing secrets when present
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY_PATH: ${{ secrets.APPLE_API_KEY_PATH }}
+        run: |
+          python3 - <<'PY'
+          import os
+          names = [
+              "APPLE_CERTIFICATE",
+              "APPLE_CERTIFICATE_PASSWORD",
+              "APPLE_SIGNING_IDENTITY",
+              "APPLE_TEAM_ID",
+              "APPLE_ID",
+              "APPLE_PASSWORD",
+              "APPLE_API_KEY",
+              "APPLE_API_ISSUER",
+              "APPLE_API_KEY_PATH",
+          ]
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env:
+              for name in names:
+                  value = os.environ.get(name, "")
+                  if value:
+                      delimiter = f"__SNB_{name}__"
+                      while delimiter in value:
+                          delimiter += "_"
+                      env.write(f"{name}<<{delimiter}\n{value}\n{delimiter}\n")
+          PY
+      - name: Build universal DMG
+        run: npm run tauri build -- --target universal-apple-darwin --bundles dmg
+      - name: Collect DMG
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts
+          version=$(node -p "require('./package.json').version")
+          dmg=$(ls target/universal-apple-darwin/release/bundle/dmg/*.dmg | head -1)
+          if [ -z "$dmg" ]; then echo "No DMG was produced." >&2; exit 1; fi
+          cp "$dmg" "artifacts/Sky-and-Beyond_${version}_universal.dmg"
+          ls -l artifacts
+      - name: Verify the disk image
+        run: |
+          set -euo pipefail
+          dmg="artifacts/Sky-and-Beyond_$(node -p "require('./package.json').version")_universal.dmg"
+          mount=$(mktemp -d)
+          hdiutil attach "$dmg" -nobrowse -readonly -mountpoint "$mount"
+          trap 'hdiutil detach "$mount" -force || true' EXIT
+          app="$mount/Sky & Beyond.app"
+          test -d "$app" || { echo "missing Sky & Beyond.app"; exit 1; }
+          if [ ! -e "$mount/Applications" ] && [ ! -L "$mount/Applications" ]; then
+            echo "missing the Applications shortcut players drag the app onto"
+            exit 1
+          fi
+          executable=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")
+          test -x "$app/Contents/MacOS/$executable" || { echo "missing $executable"; exit 1; }
+          test -x "$app/Contents/MacOS/snb-updater" || { echo "missing the updater sidecar"; exit 1; }
+          echo "bundle executable: $executable"
+          echo "minimum system version: $(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$app/Contents/Info.plist")"
+          for binary in "$app/Contents/MacOS/$executable" "$app/Contents/MacOS/snb-updater"; do
+            archs=$(lipo -archs "$binary")
+            echo "$(basename "$binary"): $archs"
+            echo "$archs" | grep -q arm64
+            echo "$archs" | grep -q x86_64
+          done
+          if codesign --verify --deep --strict "$app" >/dev/null 2>&1; then
+            echo "signature: present (confirm notarization with spctl on a Mac)"
+          else
+            echo "::warning title=Unsigned DMG::This build is unsigned, so macOS 15 players must allow it in System Settings > Privacy & Security on first launch."
+          fi
+      # Every check above is structural. This one actually runs the built
+      # launcher, so a panic or a failed setup() cannot pass the pipeline.
+      - name: Launch smoke test
+        run: |
+          set -euo pipefail
+          version=$(node -p "require('./package.json').version")
+          dmg="artifacts/Sky-and-Beyond_${version}_universal.dmg"
+          mount=$(mktemp -d)
+          hdiutil attach "$dmg" -nobrowse -readonly -mountpoint "$mount" >/dev/null
+          cp -R "$mount/Sky & Beyond.app" "$RUNNER_TEMP/Sky & Beyond.app"
+          hdiutil detach "$mount" -force >/dev/null
+          app="$RUNNER_TEMP/Sky & Beyond.app"
+          xattr -dr com.apple.quarantine "$app" 2>/dev/null || true
+          executable=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")
+          data="$HOME/Library/Application Support/com.skyandbeyond.launcher"
+          # The same marker the updater's 120 s rollback waits for. Only a
+          # rendered frontend that answered the bootstrap IPC call writes it.
+          marker="$data/update-health.json"
+          rm -f "$marker"
+          "$app/Contents/MacOS/$executable" --snb-update-run=ci-smoke > "$RUNNER_TEMP/launcher.log" 2>&1 &
+          pid=$!
+          ready=0
+          for _ in $(seq 1 45); do
+            sleep 2
+            if ! kill -0 "$pid" 2>/dev/null; then
+              echo "::error::The launcher exited during startup."
+              cat "$RUNNER_TEMP/launcher.log"
+              exit 1
+            fi
+            if [ -f "$marker" ] && grep -q "ci-smoke" "$marker"; then
+              ready=1
+              break
+            fi
+          done
+          kill "$pid" 2>/dev/null || true
+          wait "$pid" 2>/dev/null || true
+          if [ "$ready" != 1 ]; then
+            echo "::error::The launcher never reported UI health; the frontend or the IPC layer did not come up."
+            cat "$RUNNER_TEMP/launcher.log"
+            ls -la "$data" 2>/dev/null || true
+            exit 1
+          fi
+          echo "launcher rendered, answered IPC and wrote $marker"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sky-and-beyond-macos-dmg
+          path: artifacts/*.dmg
+          if-no-files-found: error
+
+  linux:
+    needs: version
+    # Ubuntu 22.04 keeps the AppImage compatible with older glibc systems.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Install Tauri Linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev \
+            librsvg2-dev patchelf libgtk-3-dev libssl-dev xvfb file
+      - run: npm ci
+      - name: Frontend build
+        run: npm run build
+      - name: Tests
+        run: cargo test -p snb-core -p snb-updater
+      - name: Build updater sidecar
+        run: npm run sidecar
+      - name: Build AppImage
+        run: npm run tauri build -- --bundles appimage
+      - name: Collect AppImage
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts
+          version=${{ needs.version.outputs.version }}
+          appimage=$(find target/release/bundle/appimage -maxdepth 1 -name '*.AppImage' | head -1)
+          if [ -z "$appimage" ]; then echo "No AppImage was produced." >&2; exit 1; fi
+          cp "$appimage" "artifacts/Sky-and-Beyond_${version}_amd64.AppImage"
+          chmod +x "artifacts/Sky-and-Beyond_${version}_amd64.AppImage"
+          ls -lh artifacts
+      - name: Verify the AppImage
+        run: |
+          set -euo pipefail
+          version=${{ needs.version.outputs.version }}
+          appimage="artifacts/Sky-and-Beyond_${version}_amd64.AppImage"
+          work=$(mktemp -d)
+          (cd "$work" && "$GITHUB_WORKSPACE/$appimage" --appimage-extract >/dev/null)
+          app="$work/squashfs-root"
+          sidecar=$(find "$app" -maxdepth 4 -type f -name snb-updater | head -1)
+          test -n "$sidecar" || { echo "missing the updater sidecar"; find "$app" -maxdepth 4 -type f | head -40; exit 1; }
+          test -x "$sidecar" || { echo "the updater sidecar is not executable"; exit 1; }
+          bin_dir=$(dirname "$sidecar")
+          main=$(find "$bin_dir" -maxdepth 1 -type f -executable ! -name snb-updater | head -1)
+          test -n "$main" || { echo "missing the launcher executable"; ls -la "$bin_dir"; exit 1; }
+          file "$main"
+          file "$main" | grep -q 'x86-64'
+          desktop=$(find "$app" -maxdepth 3 -name '*.desktop' | head -1)
+          test -n "$desktop" || { echo "missing the desktop entry"; exit 1; }
+          rm -rf "$work"
+          echo "AppImage contains $(basename "$main") and snb-updater"
+      - name: Launch smoke test
+        run: |
+          set -euo pipefail
+          version=${{ needs.version.outputs.version }}
+          appimage="$PWD/artifacts/Sky-and-Beyond_${version}_amd64.AppImage"
+          export XDG_DATA_HOME="$RUNNER_TEMP/xdg-data"
+          rm -rf "$XDG_DATA_HOME"
+          marker="$XDG_DATA_HOME/com.skyandbeyond.launcher/update-health.json"
+          rm -f "$marker"
+          APPIMAGE_EXTRACT_AND_RUN=1 WEBKIT_DISABLE_COMPOSITING_MODE=1 NO_AT_BRIDGE=1 \
+            xvfb-run -a "$appimage" --snb-update-run=ci-smoke > "$RUNNER_TEMP/launcher.log" 2>&1 &
+          pid=$!
+          ready=0
+          for _ in $(seq 1 45); do
+            sleep 2
+            if ! kill -0 "$pid" 2>/dev/null; then
+              echo "::error::The launcher exited during startup."
+              cat "$RUNNER_TEMP/launcher.log"
+              exit 1
+            fi
+            if [ -f "$marker" ] && grep -q "ci-smoke" "$marker"; then
+              ready=1
+              break
+            fi
+          done
+          kill "$pid" 2>/dev/null || true
+          wait "$pid" 2>/dev/null || true
+          if [ "$ready" != 1 ]; then
+            echo "::error::The launcher never reported UI health; the frontend or the IPC layer did not come up."
+            cat "$RUNNER_TEMP/launcher.log"
+            find "$XDG_DATA_HOME" -maxdepth 3 -type f 2>/dev/null || true
+            exit 1
+          fi
+          echo "launcher rendered, answered IPC and wrote $marker"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sky-and-beyond-linux-appimage
+          path: artifacts/*.AppImage
+          if-no-files-found: error
+
+  publish:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [version, windows, macos, linux]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+      - name: Verify release assets
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          ls -lh release-assets
+          test -f "release-assets/Sky-and-Beyond_${VERSION}_x64-setup.exe"
+          test -f "release-assets/Sky-and-Beyond_${VERSION}_universal.dmg"
+          test -f "release-assets/Sky-and-Beyond_${VERSION}_amd64.AppImage"
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: release-assets/*
+          generate_release_notes: true
+          fail_on_unmatched_files: true

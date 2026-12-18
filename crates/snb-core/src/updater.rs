@@ -294,7 +294,10 @@ fn artifact_extension_allowed(file_name: &str, os: &str) -> bool {
     match os {
         "macos" => lower.ends_with(".dmg"),
         "windows" => lower.ends_with(".exe") || lower.ends_with(".msi"),
-        _ => lower.ends_with(".deb"),
+        // Linux updates replace the running AppImage in place. A .deb needs a
+        // package manager with root rights and cannot use this helper.
+        "linux" => lower.ends_with(".appimage"),
+        _ => false,
     }
 }
 
@@ -486,8 +489,12 @@ mod tests {
         assert!(artifact_extension_allowed("setup.exe", "windows"));
         assert!(artifact_extension_allowed("launcher.msi", "windows"));
         assert!(!artifact_extension_allowed("Sky-and-Beyond.dmg", "windows"));
-        assert!(artifact_extension_allowed("launcher.deb", "linux"));
+        assert!(artifact_extension_allowed("Sky-and-Beyond_0.4.0_amd64.AppImage", "linux"));
+        assert!(artifact_extension_allowed("Sky-and-Beyond_0.4.0_amd64.appimage", "linux"));
+        assert!(!artifact_extension_allowed("launcher.deb", "linux"));
         assert!(!artifact_extension_allowed("setup.exe", "linux"));
+        assert!(!artifact_extension_allowed("Sky-and-Beyond_0.4.0_amd64.AppImage", "windows"));
+        assert!(!artifact_extension_allowed("Sky-and-Beyond_0.4.0_amd64.AppImage", "macos"));
     }
 
     #[test]
