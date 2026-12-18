@@ -1,41 +1,41 @@
 {
   "schemaVersion": 1,
-  "version": "0.4.0",
-  "minimumVersion": "0.4.0",
+  "version": "0.5.0",
+  "minimumVersion": "0.5.0",
   "mandatory": true,
-  "releasedAt": "2026-12-18T21:07:27.300Z",
+  "releasedAt": "2026-12-18T22:03:42.524Z",
   "notes": {
-    "en": "Sky & Beyond now runs on Windows, macOS (universal) and Linux (AppImage). Every release is built and published for all three platforms together, and Linux updates replace the AppImage automatically.",
-    "fr": "Sky & Beyond fonctionne désormais sur Windows, macOS (universel) et Linux (AppImage). Chaque release est construite et publiée pour les trois plateformes ensemble, et les mises à jour Linux remplacent automatiquement l'AppImage."
+    "en": "French and English interface: the launcher follows the system language by default, and players can change the language in Settings → Launcher. Interface text, errors, native dialogs and guard findings are translated.",
+    "fr": "Interface en français et en anglais : le launcher suit la langue du système par défaut et le joueur peut changer la langue dans Paramètres → Lanceur. Les textes, erreurs, fenêtres natives et messages du bouclier sont traduits."
   },
   "platforms": {
     "windows-x86_64": {
-      "url": "https://github.com/skyfoxmcdev/snb/releases/download/v0.4.0/Sky-and-Beyond_0.4.0_x64-setup.exe",
-      "sha256": "f42bda57d51a219fab5d5f5dddc356bedc23e1883ab916a60e7c0a46bc853bbb",
-      "size": 23486557,
+      "url": "https://github.com/skyfoxmcdev/snb/releases/download/v0.5.0/Sky-and-Beyond_0.5.0_x64-setup.exe",
+      "sha256": "81126eb3463294779bd6e08ba4ba8ce591d9b610f83e335ee27b2d02a2d8a8fa",
+      "size": 23493302,
       "signature": null,
-      "fileName": "Sky-and-Beyond_0.4.0_x64-setup.exe"
+      "fileName": "Sky-and-Beyond_0.5.0_x64-setup.exe"
     },
     "macos-aarch64": {
-      "url": "https://github.com/skyfoxmcdev/snb/releases/download/v0.4.0/Sky-and-Beyond_0.4.0_universal.dmg",
-      "sha256": "854838b243c6d988662c0a4ac3fa1c604ff35608b1ad7894fc7c93f2e67a021f",
-      "size": 52453868,
+      "url": "https://github.com/skyfoxmcdev/snb/releases/download/v0.5.0/Sky-and-Beyond_0.5.0_universal.dmg",
+      "sha256": "d1755bef54a0ae8d52f934b64a4e284c7dafddc52b6eeedda32c13d91f149d25",
+      "size": 52470628,
       "signature": null,
-      "fileName": "Sky-and-Beyond_0.4.0_universal.dmg"
+      "fileName": "Sky-and-Beyond_0.5.0_universal.dmg"
     },
     "macos-x86_64": {
-      "url": "https://github.com/skyfoxmcdev/snb/releases/download/v0.4.0/Sky-and-Beyond_0.4.0_universal.dmg",
-      "sha256": "854838b243c6d988662c0a4ac3fa1c604ff35608b1ad7894fc7c93f2e67a021f",
-      "size": 52453868,
+      "url": "https://github.com/skyfoxmcdev/snb/releases/download/v0.5.0/Sky-and-Beyond_0.5.0_universal.dmg",
+      "sha256": "d1755bef54a0ae8d52f934b64a4e284c7dafddc52b6eeedda32c13d91f149d25",
+      "size": 52470628,
       "signature": null,
-      "fileName": "Sky-and-Beyond_0.4.0_universal.dmg"
+      "fileName": "Sky-and-Beyond_0.5.0_universal.dmg"
     },
     "linux-x86_64": {
-      "url": "https://github.com/skyfoxmcdev/snb/releases/download/v0.4.0/Sky-and-Beyond_0.4.0_amd64.AppImage",
-      "sha256": "293306402d9478840e33061378dfb997e553481fc86cccd29be36401ad378775",
-      "size": 103537144,
+      "url": "https://github.com/skyfoxmcdev/snb/releases/download/v0.5.0/Sky-and-Beyond_0.5.0_amd64.AppImage",
+      "sha256": "46a846be613ba7e9a51eeff805b26ab3e5ddc0079564581696f99bd2110ca89f",
+      "size": 103549432,
       "signature": null,
-      "fileName": "Sky-and-Beyond_0.4.0_amd64.AppImage"
+      "fileName": "Sky-and-Beyond_0.5.0_amd64.AppImage"
     }
   }
 }
