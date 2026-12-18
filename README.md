@@ -71,18 +71,20 @@ See **docs/OWNER-GUIDE.md** for non-developer instructions.
 
 ## Verification status
 
-Checked on a Windows host (Rust 1.96, Node 18) after the macOS support was added:
+Checked locally on Linux (Rust 1.100.1, Node 24) for the 0.4.0 multi-platform pipeline:
 
-- `cargo test -p snb-core -p snb-updater` — **138 tests passed** (128 core tests including the 13 Shield detection/quarantine tests, catalogue parsing, update-manifest and starter-JSON validation and the platform-scoped update-package check, plus 10 updater-helper tests including the macOS bundle swap, the forced rename-failure path, rollback, staging, swap-cleanup and backup-pruning helpers), 0 failed.
+- `cargo test -p snb-core -p snb-updater` — **144 tests passed**: 128 core tests and 16 updater-helper tests. The helper tests cover the macOS bundle swap and the Linux AppImage swap, rollback, failure cleanup, interrupted-swap cleanup and backup pruning.
 - `npm run build` — TypeScript and Vite production build succeeded.
-- `cargo check --workspace` — succeeded.
+- `cargo check -p snb-updater` — succeeded for the Linux host, `x86_64-pc-windows-gnu` and `x86_64-apple-darwin` targets.
 
-Also run on GitHub's macOS runners (`macos-15`):
+Run on GitHub Actions by `.github/workflows/release.yml` (`windows-latest`, `macos-15`, `ubuntu-22.04`):
 
-- `.github/workflows/ci.yml` — 128 core tests and 10 updater tests passed, `npm run sidecar` built the sidecar, and `cargo check -p sky-and-beyond-launcher` compiled the macOS launcher.
-- `.github/workflows/release-macos.yml` — built the universal `.dmg` (about 50 MB) and passed its verification step: `Sky & Beyond.app` with a working executable, the `snb-updater` sidecar in `Contents/MacOS`, `arm64` + `x86_64` in both binaries, and `LSMinimumSystemVersion` set.
+- `windows` — tests, sidecar and NSIS installer built (about 22 MB).
+- `macos` — tests, universal sidecar and universal DMG built (about 50 MB); the DMG was checked for `Sky & Beyond.app`, the launcher executable, the `snb-updater` sidecar, `arm64` + `x86_64` slices and `LSMinimumSystemVersion`, then the built app was booted until it wrote `update-health.json`.
+- `linux` — tests, sidecar and AppImage built (about 98 MB); the AppImage was extracted and checked for the launcher executable, the `snb-updater` sidecar and a `.desktop` entry, then booted under Xvfb until it wrote `update-health.json`.
+- `publish` — wait for all three jobs, verifies the three asset names and publishes one GitHub Release from a `v*` tag or a `release/v*` branch.
 
-Not claimed as tested: a full real Minecraft launch, a live Playit connection, a real GitHub Pages deployment, an installed Windows build, and **a launched macOS app**. The `.dmg` is built by CI, its structure is verified, and a smoke test boots the built app on the macOS runner until the frontend writes the same `update-health.json` marker the updater's rollback waits for, but Gatekeeper, the in-app `.app` swap and a real Minecraft launch on a Mac have not been executed anywhere yet; run the macOS checklist in [docs/RELEASE.md](docs/RELEASE.md) on real hardware. The updater's bundle swap, backup and rollback now run as a unit test on every host (through a plain tree copy instead of `ditto`), so the swap order and rollback are exercised, but `ditto` itself is not.
+Not claimed as tested: a real Minecraft download/launch, a live Playit connection, installs on physical Windows or macOS machines, Gatekeeper/SmartScreen prompts, a real in-app update swap on Windows/macOS/Linux hardware, and the manual Linux desktop checklist. The macOS app and Linux AppImage were booted on CI runners (macOS runner and Xvfb), not on a physical desktop. The updater's AppImage and bundle swaps, backups and rollbacks run as unit tests on every host, but `ditto` and a real AppImage replacement during a live update are not exercised by those tests.
 
 ## License
 

@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "latestVersion": "0.3.1",
-  "minimumVersion": "0.3.1",
+  "latestVersion": "0.4.0",
+  "minimumVersion": "0.4.0",
   "notes": {
-    "en": "Discover now lists every NeoForge version of a mod, highlights the recommended build, and asks for confirmation before installing a version that is not declared for your game. The launcher also downloads the server's Distant Horizons map data automatically.",
-    "fr": "Découvrir affiche désormais toutes les versions NeoForge d'un mod, met en avant la version recommandée et demande une confirmation avant d'installer une version non déclarée compatible avec votre jeu. Le launcher télécharge aussi automatiquement les données Distant Horizons de la carte du serveur."
+    "en": "Sky & Beyond now runs on Windows, macOS (universal) and Linux (AppImage). Every release is built and published for all three platforms together, and Linux updates replace the AppImage automatically.",
+    "fr": "Sky & Beyond fonctionne désormais sur Windows, macOS (universel) et Linux (AppImage). Chaque release est construite et publiée pour les trois plateformes ensemble, et les mises à jour Linux remplacent automatiquement l'AppImage."
   },
   "anticheat": {
     "rulesVersion": "2026.11",
