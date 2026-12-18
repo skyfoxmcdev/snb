@@ -78,7 +78,9 @@ jobs:
       - name: Frontend build
         run: npm run build
       - name: Tests
-        run: cargo test -p snb-core -p snb-updater
+        run: |
+          npm test
+          cargo test -p snb-core -p snb-updater
       - name: Build updater sidecar
         run: npm run sidecar
       - name: Build NSIS installer
@@ -118,7 +120,9 @@ jobs:
       - name: Frontend build
         run: npm run build
       - name: Tests
-        run: cargo test -p snb-core -p snb-updater
+        run: |
+          npm test
+          cargo test -p snb-core -p snb-updater
       - name: Build universal updater sidecar
         run: npm run sidecar:universal
       # Developer ID signing and notarization are optional but recommended.
@@ -275,7 +279,9 @@ jobs:
       - name: Frontend build
         run: npm run build
       - name: Tests
-        run: cargo test -p snb-core -p snb-updater
+        run: |
+          npm test
+          cargo test -p snb-core -p snb-updater
       - name: Build updater sidecar
         run: npm run sidecar
       - name: Build AppImage

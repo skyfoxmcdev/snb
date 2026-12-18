@@ -1,3 +1,4 @@
+import { errorText } from "../i18n";
 import type { InstallReport } from "../types";
 
 interface InstallProgressProps {
@@ -27,8 +28,7 @@ export function InstallProgress({ report, t, percent }: InstallProgressProps) {
       )}
       {report.error && (
         <p className="inline-error">
-          {report.error.code}
-          {report.error.detail ? ` · ${report.error.detail}` : ""}
+          {errorText(t, report.error.code, report.error.params, report.error.detail)}
         </p>
       )}
     </section>

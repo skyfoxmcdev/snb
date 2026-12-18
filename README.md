@@ -11,7 +11,7 @@ The launcher is packaged as a Windows NSIS installer, a universal macOS disk ima
 - Automatic Java 21 detection or Eclipse Temurin JRE download from Adoptium.
 - Official Mojang metadata and checksums; the official NeoForge installer creates the loader profile.
 - Custom AutoModpack 1.21.1 build bundled inside the launcher and protected. A newer JAR can be published in the remote configuration and is downloaded, verified and installed automatically; older AutoModpack copies are replaced. Server modpack synchronisation is left entirely to AutoModpack.
-- French and English, dark and light themes, local preferences.
+- French and English interface, with the system language detected by default. Players can change the language in **Settings → Launcher → Language**; interface text, native dialogs, errors and guard findings follow the selected language. Dark and light themes, local preferences.
 - Mods, shaders and resource packs with add/remove/disable; AutoModpack files cannot be disabled or removed.
 - In-launcher **Discover** panel: search and install mods, shaders and resource packs from **Modrinth** without leaving the launcher. Every download is restricted to Modrinth's CDN and verified (size and SHA-1) before installation.
 - **Shield**: a local integrity guard that scans the instance before every launch and while the game runs. It recognises known cheat clients/mods (Freecam, X-Ray, Wurst, Meteor, Baritone, Kill Aura…), inspects JAR contents and nested JARs, detects X-Ray resource packs by their transparent base textures, verifies files against the launcher's install ledger, checks launch arguments, and can block or quarantine. Owner-published rules and a trusted allowlist update it without a new release.

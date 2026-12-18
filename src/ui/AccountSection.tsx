@@ -5,7 +5,7 @@ interface AccountSectionProps {
   username: string;
   avatarUrl?: string | null;
   open: boolean;
-  version: string;
+  versionLabel: string;
   onToggle: () => void;
   onClose: () => void;
   onSettings: () => void;
@@ -18,6 +18,7 @@ interface AccountSectionProps {
     folder: string;
     backups: string;
     mods: string;
+    playerFallback: string;
   };
 }
 
@@ -25,7 +26,7 @@ export function AccountSection({
   username,
   avatarUrl,
   open,
-  version,
+  versionLabel,
   onToggle,
   onClose,
   onSettings,
@@ -43,7 +44,7 @@ export function AccountSection({
         aria-haspopup="menu"
         aria-expanded={open}
       >
-        <span className="account-name">{username || "Player"}</span>
+        <span className="account-name">{username || labels.playerFallback}</span>
         <span className="account-avatar">
           <PlayerAvatar username={username} imageUrl={avatarUrl} size={88} />
         </span>
@@ -54,7 +55,7 @@ export function AccountSection({
           <div className="menu-catcher" onClick={onClose} />
           <div className="account-menu" role="menu">
             <p className="menu-eyebrow">{labels.account}</p>
-            <p className="menu-name">{username || "Player"}</p>
+            <p className="menu-name">{username || labels.playerFallback}</p>
             <div className="menu-rule" />
             <button type="button" role="menuitem" onClick={onSettings}>
               <IconGear size={16} />
@@ -73,7 +74,7 @@ export function AccountSection({
               <span>{labels.folder}</span>
             </button>
             <div className="menu-rule" />
-            <p className="menu-version">Launcher {version}</p>
+            <p className="menu-version">{versionLabel}</p>
           </div>
         </>
       )}

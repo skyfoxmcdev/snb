@@ -25,6 +25,8 @@ jobs:
       - run: npm ci
       - name: Frontend production build
         run: npm run build
+      - name: Frontend tests
+        run: npm test
       - name: Core and updater tests
         run: cargo test -p snb-core -p snb-updater
       - name: Build updater sidecar
@@ -48,6 +50,8 @@ jobs:
       - run: npm ci
       - name: Frontend production build
         run: npm run build
+      - name: Frontend tests
+        run: npm test
       - name: Core and updater tests
         run: cargo test -p snb-core -p snb-updater
       - name: Build updater sidecar

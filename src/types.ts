@@ -195,7 +195,7 @@ export interface InstallReport {
   ready: boolean;
   steps: InstallStep[];
   currentStep?: string;
-  error?: { code: string; detail?: string };
+  error?: { code: string; detail?: string; params?: Record<string, string> };
   warnings: { code: string }[];
   finishedAtMs?: number;
 }

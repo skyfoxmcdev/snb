@@ -5,6 +5,13 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { BrandMark } from "./ui/Logo";
 import { brandingDefaults } from "./branding";
 import { IconClose } from "./ui/Icons";
+import {
+  errorMessage,
+  errorText,
+  fillTemplate,
+  resolveLanguage,
+  strings,
+} from "./i18n";
 import "./styles.css";
 
 interface Settings {
@@ -21,67 +28,13 @@ interface Bootstrap {
   runtime: { javaMajor: number; minecraft: { version: string }; neoforge: { version: string } };
   remote?: { appearance?: { logoUrl?: string | null } };
 }
-interface InstallReport { ready: boolean; error?: { code: string; detail?: string }; currentStep?: string; steps: { id: string; status: string }[]; running: boolean }
-
-const copy = {
-  fr: {
-    title: "Paramètres", navProfile: "Profil", navLauncher: "Launcher", navJava: "Java",
-    navPerformance: "Performance", navDisplay: "Affichage", navBackups: "Sauvegardes",
-    navFolders: "Dossiers", navAbout: "À propos",
-    profileLede: "Votre identité de jeu et l'apparence du launcher.",
-    account: "Profil", username: "Pseudo Minecraft", java: "Java", javaPath: "Chemin de Java 21",
-    autoJava: "Télécharger Java 21 automatiquement s'il manque", memory: "Mémoire",
-    min: "RAM minimale (Mo)", max: "RAM maximale (Mo)", display: "Affichage Minecraft",
-    resolution: "Résolution", fullscreen: "Plein écran", args: "Arguments de lancement",
-    jvm: "Arguments JVM supplémentaires", game: "Arguments Minecraft supplémentaires", install: "Installation",
-    gameDir: "Dossier du jeu", repair: "Réparer l'installation", launcher: "Launcher", language: "Langue", theme: "Thème",
-    backups: "Sauvegardes", autoBackup: "Sauvegarde automatique", interval: "Intervalle (heures)",
-    retention: "Nombre de sauvegardes conservées", folders: "Dossiers", gameFolder: "Ouvrir le dossier du jeu",
-    modsFolder: "Gérer le dossier des mods", logs: "Ouvrir les logs", shadersFolder: "Dossier des shaders",
-    packsFolder: "Dossier des packs de ressources", worldsFolder: "Dossier des mondes",
-    save: "Enregistrer", saved: "Préférences enregistrées.", close: "Fermer", choose: "Parcourir",
-    usernameConfirm: "Changer de pseudo redémarre le profil Minecraft hors ligne. Confirmer ?",
-    javaWarn: "Les arguments personnalisés peuvent empêcher le jeu de démarrer. Ne modifiez que si vous savez ce que vous faites.",
-    repairProgress: "Réparation en cours", repairDone: "Réparation terminée. Redémarrez le launcher si nécessaire.",
-    dark: "Sombre", light: "Clair", system: "Système", french: "Français", english: "English",
-    ledeLauncher: "Langue, thème et dossier d'installation.",
-    ledeJava: "Le runtime Java 21 utilisé pour lancer Minecraft.",
-    ledePerformance: "Mémoire allouée et arguments de la JVM.",
-    ledeDisplay: "Fenêtre du jeu et arguments Minecraft.",
-    ledeBackups: "Sauvegardes automatiques des mondes.",
-    ledeFolders: "Accès direct aux dossiers de l'instance.",
-    ledeAbout: "Versions installées et réparation.",
-    offlineProfile: "Profil hors ligne. Aucun compte Microsoft n'est utilisé.",
-  },
-  en: {
-    title: "Settings", navProfile: "Profile", navLauncher: "Launcher", navJava: "Java",
-    navPerformance: "Performance", navDisplay: "Display", navBackups: "Backups",
-    navFolders: "Folders", navAbout: "About",
-    profileLede: "Your in-game identity and how the launcher looks.",
-    account: "Profile", username: "Minecraft username", java: "Java", javaPath: "Java 21 path",
-    autoJava: "Automatically download Java 21 if missing", memory: "Memory", min: "Minimum RAM (MB)",
-    max: "Maximum RAM (MB)", display: "Minecraft display", resolution: "Resolution", fullscreen: "Fullscreen",
-    args: "Launch arguments", jvm: "Extra JVM arguments", game: "Extra Minecraft arguments", install: "Installation",
-    gameDir: "Game directory", repair: "Repair installation", launcher: "Launcher", language: "Language", theme: "Theme",
-    backups: "Backups", autoBackup: "Automatic backups", interval: "Interval (hours)",
-    retention: "Number of backups to keep", folders: "Folders", gameFolder: "Open game folder",
-    modsFolder: "Open mods folder", logs: "Open logs", shadersFolder: "Shaders folder",
-    packsFolder: "Resource packs folder", worldsFolder: "Worlds folder",
-    save: "Save", saved: "Preferences saved.", close: "Close", choose: "Browse",
-    usernameConfirm: "Changing your username restarts the offline Minecraft profile. Continue?",
-    javaWarn: "Custom arguments can prevent the game from starting. Only change these if you know what you are doing.",
-    repairProgress: "Repair in progress", repairDone: "Repair finished. Restart the launcher if needed.",
-    dark: "Dark", light: "Light", system: "System", french: "Français", english: "English",
-    ledeLauncher: "Language, theme and installation folder.",
-    ledeJava: "The Java 21 runtime used to start Minecraft.",
-    ledePerformance: "Allocated memory and JVM arguments.",
-    ledeDisplay: "Game window and Minecraft arguments.",
-    ledeBackups: "Automatic world backups.",
-    ledeFolders: "Direct access to the instance folders.",
-    ledeAbout: "Installed versions and repair.",
-    offlineProfile: "Offline profile. No Microsoft account is used.",
-  },
-};
+interface InstallReport {
+  ready: boolean;
+  error?: { code: string; detail?: string; params?: Record<string, string> };
+  currentStep?: string;
+  steps: { id: string; status: string }[];
+  running: boolean;
+}
 
 type Section = "profile" | "launcher" | "java" | "performance" | "display" | "backups" | "folders" | "about";
 
@@ -155,8 +108,8 @@ export default function SettingsApp() {
   const [section, setSection] = useState<Section>("profile");
   const unsaved = useRef(false);
 
-  const lang = draft?.language === "fr" ? "fr" : draft?.language === "en" ? "en" : navigator.language.startsWith("fr") ? "fr" : "en";
-  const t = (key: keyof typeof copy.en) => copy[lang][key] || copy.en[key];
+  const lang = resolveLanguage(draft?.language ?? boot?.settings.language);
+  const t = (key: string) => strings[lang][key] || strings.en[key] || key;
 
   // The backend clamps to min(shipped maximum, real RAM); the fields must show
   // and enforce the same bounds, otherwise a small machine saves a value the
@@ -173,8 +126,8 @@ export default function SettingsApp() {
       setDraft(payload.settings);
       setError("");
       unsaved.current = false;
-    } catch (cause: any) {
-      setError(cause?.detail || cause?.code || String(cause));
+    } catch (cause) {
+      setError(errorMessage(t, cause));
     }
   };
 
@@ -201,6 +154,8 @@ export default function SettingsApp() {
   }, []);
 
   useEffect(() => {
+    document.documentElement.lang = lang;
+    document.title = t("settingsWindowTitle");
     if (!draft) return;
     const theme =
       draft.theme === "system"
@@ -209,8 +164,7 @@ export default function SettingsApp() {
           : "dark"
         : draft.theme;
     document.documentElement.dataset.theme = theme;
-    document.documentElement.lang = lang;
-  }, [draft?.theme, lang]);
+  }, [draft?.theme, draft?.language, boot?.settings.language, lang]);
 
   const patch = (values: Partial<Settings>) => {
     unsaved.current = true;
@@ -226,10 +180,11 @@ export default function SettingsApp() {
       setDraft(saved);
       unsaved.current = false;
       setBoot((current) => (current ? { ...current, settings: saved } : current));
-      setStatus(t("saved"));
+      const nextLang = resolveLanguage(saved.language);
+      setStatus(strings[nextLang].saved || strings.en.saved);
       window.setTimeout(() => setStatus(""), 2500);
-    } catch (cause: any) {
-      setError(cause?.detail || cause?.code || String(cause));
+    } catch (cause) {
+      setError(errorMessage(t, cause));
     }
   };
 
@@ -239,9 +194,11 @@ export default function SettingsApp() {
     try {
       const report = await invoke<InstallReport>("install_game", { repair: true });
       setRepair(report);
-      if (report.error) setError(report.error.code + (report.error.detail ? ` · ${report.error.detail}` : ""));
-    } catch (cause: any) {
-      setError(cause?.detail || cause?.code || String(cause));
+      if (report.error) {
+        setError(errorText(t, report.error.code, report.error.params, report.error.detail));
+      }
+    } catch (cause) {
+      setError(errorMessage(t, cause));
     }
   };
 
@@ -264,14 +221,17 @@ export default function SettingsApp() {
             <BrandMark logoUrl={boot?.remote?.appearance?.logoUrl || brandingDefaults.logoUrl} size={26} />
             <h1 data-tauri-drag-region>{t("title")}</h1>
           </div>
-          <button type="button" className="ghost-button" onClick={() => void getCurrentWindow().close()} aria-label="Close">
+          <button type="button" className="ghost-button" onClick={() => void getCurrentWindow().close()} aria-label={t("close")}>
             <IconClose size={16} />
           </button>
         </div>
-        <p className="settings-note" style={{ padding: 24 }}>{error || "Loading…"}</p>
+        <p className="settings-note" style={{ padding: 24 }}>{error || t("loading")}</p>
       </main>
     );
   }
+
+  const currentStep = repair?.steps.find((step) => step.id === repair.currentStep);
+  const javaMajor = boot?.runtime.javaMajor ?? 21;
 
   return (
     <main className="settings-root">
@@ -319,12 +279,25 @@ export default function SettingsApp() {
                   />
                 </div>
               </div>
+            </section>
+          )}
+
+          {section === "launcher" && (
+            <section className="settings-section">
+              <h2>{t("navLauncher")}</h2>
+              <p className="settings-lede">{t("ledeLauncher")}</p>
 
               <div className="settings-row">
-                <div className="settings-row-label"><strong>{t("language")}</strong></div>
+                <div className="settings-row-label">
+                  <strong>{t("language")}</strong>
+                  <span>{t("languageHint")}</span>
+                </div>
                 <div className="settings-control">
-                  <select value={draft.language} onChange={(event) => patch({ language: event.target.value })}>
-                    <option value="">{t("system")}</option>
+                  <select
+                    value={draft.language || ""}
+                    onChange={(event) => patch({ language: event.target.value })}
+                  >
+                    <option value="">{t("systemLanguage")}</option>
                     <option value="fr">{t("french")}</option>
                     <option value="en">{t("english")}</option>
                   </select>
@@ -341,13 +314,6 @@ export default function SettingsApp() {
                   </select>
                 </div>
               </div>
-            </section>
-          )}
-
-          {section === "launcher" && (
-            <section className="settings-section">
-              <h2>{t("navLauncher")}</h2>
-              <p className="settings-lede">{t("ledeLauncher")}</p>
 
               <div className="settings-row">
                 <div className="settings-row-label"><strong>{t("gameDir")}</strong></div>
@@ -357,7 +323,7 @@ export default function SettingsApp() {
                     type="button"
                     className="text-link"
                     onClick={async () => {
-                      const path = await invoke<string | null>("pick_directory");
+                      const path = await invoke<string | null>("pick_directory", { language: lang });
                       if (path) patch({ gameDir: path });
                     }}
                   >
@@ -376,20 +342,20 @@ export default function SettingsApp() {
               <div className="settings-row">
                 <div className="settings-row-label">
                   <strong>{t("javaPath")}</strong>
-                  <span>Java {boot?.runtime.javaMajor ?? 21}</span>
+                  <span>Java {javaMajor}</span>
                 </div>
                 <div className="settings-control">
                   <input
                     value={draft.javaPath}
                     spellCheck={false}
-                    placeholder={`auto (Java ${boot?.runtime.javaMajor ?? 21})`}
+                    placeholder={fillTemplate(t("javaAutoPlaceholder"), { version: String(javaMajor) })}
                     onChange={(event) => patch({ javaPath: event.target.value })}
                   />
                   <button
                     type="button"
                     className="text-link"
                     onClick={async () => {
-                      const path = await invoke<string | null>("pick_java_path");
+                      const path = await invoke<string | null>("pick_java_path", { language: lang });
                       if (path) patch({ javaPath: path });
                     }}
                   >
@@ -419,7 +385,7 @@ export default function SettingsApp() {
               <div className="settings-row">
                 <div className="settings-row-label">
                   <strong>{t("min")}</strong>
-                  <span>{memoryFloor} – {memoryCeiling} Mo</span>
+                  <span>{fillTemplate(t("memoryRange"), { min: String(memoryFloor), max: String(memoryCeiling) })}</span>
                 </div>
                 <div className="settings-control">
                   <MemoryField
@@ -562,8 +528,10 @@ export default function SettingsApp() {
                     <span>
                       {repair.ready
                         ? t("repairDone")
-                        : `${t("repairProgress")}: ${repair.currentStep || ""} ${
-                            repair.steps.find((step) => step.id === repair.currentStep)?.status || ""
+                        : `${t("repairProgress")}: ${
+                            repair.currentStep ? t(`step_${repair.currentStep}`) : ""
+                          } ${
+                            currentStep ? t(currentStep.status) : ""
                           }`}
                     </span>
                   )}
@@ -576,7 +544,7 @@ export default function SettingsApp() {
               </div>
 
               <p className="settings-version">
-                Sky &amp; Beyond Launcher v{boot?.launcherVersion} · Minecraft {boot?.runtime.minecraft.version} · NeoForge{" "}
+                {t("windowTitle")} v{boot?.launcherVersion} · Minecraft {boot?.runtime.minecraft.version} · NeoForge{" "}
                 {boot?.runtime.neoforge.version} · Java {boot?.runtime.javaMajor}
               </p>
             </section>

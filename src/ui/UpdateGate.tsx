@@ -1,5 +1,6 @@
 import { BrandMark } from "./Logo";
-import type { UpdateCheck } from "../types";
+import { errorText, pickText } from "../i18n";
+import type { Lang, UpdateCheck } from "../types";
 
 interface UpdateGateProps {
   update: UpdateCheck;
@@ -7,13 +8,14 @@ interface UpdateGateProps {
   updating: boolean;
   progress: { current: number; total: number } | null;
   error: string | null;
+  lang: Lang;
   t: (key: string) => string;
   onInstall: () => void;
   onRetry: () => void;
   onLogs: () => void;
 }
 
-export function UpdateGate({ update, logoUrl, updating, progress, error, t, onInstall, onRetry, onLogs }: UpdateGateProps) {
+export function UpdateGate({ update, logoUrl, updating, progress, error, lang, t, onInstall, onRetry, onLogs }: UpdateGateProps) {
   const percent =
     progress && progress.total > 0 ? Math.min(100, Math.round((progress.current / progress.total) * 100)) : null;
 
@@ -32,9 +34,7 @@ export function UpdateGate({ update, logoUrl, updating, progress, error, t, onIn
             </p>
             {update.decision.notes && (
               <p className="update-notes">
-                {typeof update.decision.notes === "string"
-                  ? update.decision.notes
-                  : update.decision.notes.en || update.decision.notes.fr}
+                {pickText(update.decision.notes, lang)}
               </p>
             )}
           </>
@@ -52,7 +52,9 @@ export function UpdateGate({ update, logoUrl, updating, progress, error, t, onIn
           </div>
         )}
 
-        {(error || update.error) && <p className="inline-error">{error || update.error}</p>}
+        {(error || update.error) && (
+          <p className="inline-error">{error || (update.error ? errorText(t, update.error) : "")}</p>
+        )}
 
         <div className="update-actions">
           {update.decision ? (

@@ -127,6 +127,13 @@ fn io_error(error: std::io::Error) -> UserError {
     UserError::with_detail("file_error", error.to_string())
 }
 
+/// Native dialogs follow the language resolved by the frontend.
+fn prefers_french(language: Option<&str>) -> bool {
+    language
+        .map(|value| value.trim().to_ascii_lowercase().starts_with("fr"))
+        .unwrap_or(false)
+}
+
 fn settings_path(state: &AppState) -> PathBuf {
     state.data_dir.join("settings.json")
 }
@@ -272,10 +279,15 @@ fn save_settings(app: AppHandle, state: State<'_, AppState>, mut settings: Setti
 }
 
 #[tauri::command]
-async fn pick_directory() -> Option<String> {
-    tauri::async_runtime::spawn_blocking(|| {
+async fn pick_directory(language: Option<String>) -> Option<String> {
+    let title = if prefers_french(language.as_deref()) {
+        "Choisir le dossier de l'instance Sky & Beyond"
+    } else {
+        "Choose the Sky & Beyond instance directory"
+    };
+    tauri::async_runtime::spawn_blocking(move || {
         rfd::FileDialog::new()
-            .set_title("Choose the Sky & Beyond instance directory")
+            .set_title(title)
             .pick_folder()
             .map(|path| path.to_string_lossy().to_string())
     })
@@ -285,15 +297,21 @@ async fn pick_directory() -> Option<String> {
 }
 
 #[tauri::command]
-async fn pick_java_path() -> Option<String> {
-    tauri::async_runtime::spawn_blocking(|| {
-        let mut dialog = rfd::FileDialog::new().set_title(if cfg!(windows) {
-            "Choose java.exe"
-        } else {
-            "Choose the Java executable"
-        });
+async fn pick_java_path(language: Option<String>) -> Option<String> {
+    let french = prefers_french(language.as_deref());
+    tauri::async_runtime::spawn_blocking(move || {
+        let title = match (french, cfg!(windows)) {
+            (true, true) => "Choisir java.exe",
+            (true, false) => "Choisir l'exécutable Java",
+            (false, true) => "Choose java.exe",
+            (false, false) => "Choose the Java executable",
+        };
+        let mut dialog = rfd::FileDialog::new().set_title(title);
         if cfg!(windows) {
-            dialog = dialog.add_filter("Java executable", &["exe"]);
+            dialog = dialog.add_filter(
+                if french { "Exécutable Java" } else { "Java executable" },
+                &["exe"],
+            );
         }
         dialog
             .pick_file()
@@ -861,10 +879,18 @@ async fn anticheat_restore(
 
 /// Export the current report for server staff. Nothing is uploaded.
 #[tauri::command]
-async fn anticheat_export(state: State<'_, AppState>) -> Result<Option<String>, UserError> {
+async fn anticheat_export(
+    state: State<'_, AppState>,
+    language: Option<String>,
+) -> Result<Option<String>, UserError> {
     let settings = current_settings(&state);
     let paths = game_paths(&state, &settings);
     let remote = guard_rules(&state);
+    let dialog_title = if prefers_french(language.as_deref()) {
+        "Exporter le rapport du bouclier"
+    } else {
+        "Export guard report"
+    };
     tauri::async_runtime::spawn_blocking(move || {
         let report = anticheat::scan(&paths, remote.as_ref(), &settings.jvm_args, &settings.game_args);
         let _ = anticheat::write_report(&paths, &report);
@@ -873,6 +899,7 @@ async fn anticheat_export(state: State<'_, AppState>) -> Result<Option<String>, 
             format_compact_utc(now_ms())
         );
         let Some(output) = rfd::FileDialog::new()
+            .set_title(dialog_title)
             .set_file_name(&default_name)
             .add_filter("JSON", &["json"])
             .save_file()
@@ -1165,14 +1192,16 @@ fn list_datapacks(state: State<'_, AppState>, world: String) -> Result<Vec<Conte
 async fn pick_and_add_datapacks(
     state: State<'_, AppState>,
     world: String,
+    language: Option<String>,
 ) -> Result<usize, UserError> {
     let settings = current_settings(&state);
     let paths = game_paths(&state, &settings);
     let directory = safe_world_dir(&paths, &world)?.join("datapacks");
+    let french = prefers_french(language.as_deref());
     tauri::async_runtime::spawn_blocking(move || {
         let files = rfd::FileDialog::new()
-            .add_filter("Datapack zip", &["zip"])
-            .set_title("Add datapacks")
+            .add_filter(if french { "Archive de datapack" } else { "Datapack zip" }, &["zip"])
+            .set_title(if french { "Ajouter des datapacks" } else { "Add datapacks" })
             .pick_files()
             .unwrap_or_default();
         fs::create_dir_all(&directory).map_err(io_error)?;
@@ -1223,13 +1252,17 @@ fn open_datapacks(state: State<'_, AppState>, world: String) -> Result<(), UserE
 }
 
 #[tauri::command]
-async fn pick_and_add_mods(state: State<'_, AppState>) -> Result<usize, UserError> {
+async fn pick_and_add_mods(
+    state: State<'_, AppState>,
+    language: Option<String>,
+) -> Result<usize, UserError> {
     let settings = current_settings(&state);
     let paths = game_paths(&state, &settings);
+    let french = prefers_french(language.as_deref());
     tauri::async_runtime::spawn_blocking(move || {
         let files = rfd::FileDialog::new()
-            .add_filter("Minecraft mod", &["jar"])
-            .set_title("Add Minecraft mods")
+            .add_filter(if french { "Mod Minecraft" } else { "Minecraft mod" }, &["jar"])
+            .set_title(if french { "Ajouter des mods Minecraft" } else { "Add Minecraft mods" })
             .pick_files()
             .unwrap_or_default();
         let mut added = 0;
@@ -1339,16 +1372,18 @@ fn list_content(state: State<'_, AppState>, kind: String) -> Vec<ContentView> {
 async fn pick_and_add_content(
     state: State<'_, AppState>,
     kind: String,
+    language: Option<String>,
 ) -> Result<usize, UserError> {
     let settings = current_settings(&state);
     let paths = game_paths(&state, &settings);
     let Some(directory) = content_directory(&paths, &kind) else {
         return Err(UserError::new("content_kind_invalid"));
     };
+    let french = prefers_french(language.as_deref());
     tauri::async_runtime::spawn_blocking(move || {
         let files = rfd::FileDialog::new()
-            .add_filter("Zip archive", &["zip"])
-            .set_title("Add content")
+            .add_filter(if french { "Archive ZIP" } else { "Zip archive" }, &["zip"])
+            .set_title(if french { "Ajouter du contenu" } else { "Add content" })
             .pick_files()
             .unwrap_or_default();
         fs::create_dir_all(&directory).map_err(io_error)?;
@@ -1457,16 +1492,21 @@ fn restore_worlds(
 }
 
 #[tauri::command]
-async fn export_diagnostics(state: State<'_, AppState>) -> Result<snb_core::diagnostics::DiagnosticsInfo, UserError> {
+async fn export_diagnostics(
+    state: State<'_, AppState>,
+    language: Option<String>,
+) -> Result<snb_core::diagnostics::DiagnosticsInfo, UserError> {
     let settings = current_settings(&state);
     let paths = game_paths(&state, &settings);
     let runtime = state.runtime.clone();
     let logger = state.logger.clone();
+    let french = prefers_french(language.as_deref());
     let default_name = format!("sky-and-beyond-diagnostics-{}.zip", format_compact_utc(now_ms()));
     tauri::async_runtime::spawn_blocking(move || {
         let output = rfd::FileDialog::new()
+            .set_title(if french { "Exporter le diagnostic" } else { "Export diagnostics" })
             .set_file_name(&default_name)
-            .add_filter("Zip archive", &["zip"])
+            .add_filter(if french { "Archive ZIP" } else { "Zip archive" }, &["zip"])
             .save_file()
             .ok_or_else(|| UserError::new("export_cancelled"))?;
         create_diagnostics_archive(

@@ -11,7 +11,16 @@ interface ServerPopoverProps {
   info: { label: Localized; value: Localized }[];
   maintenance?: string;
   lang: Lang;
-  labels: { serverDetails: string; players: string; latency: string; refresh: string; status: string };
+  labels: {
+    serverDetails: string;
+    players: string;
+    latency: string;
+    refresh: string;
+    status: string;
+    online: string;
+    offline: string;
+    unknown: string;
+  };
   onRefresh: () => void;
 }
 
@@ -32,6 +41,8 @@ export function ServerPopover({
     status.playersOnline !== undefined && status.playersMax !== undefined
       ? `${status.playersOnline}/${status.playersMax}`
       : "—";
+  const stateLabel =
+    status.state === "online" ? labels.online : status.state === "offline" ? labels.offline : labels.unknown;
 
   return (
     <>
@@ -51,7 +62,7 @@ export function ServerPopover({
             <dt>{labels.status}</dt>
             <dd className="server-state">
               <span className={`status-dot status-dot--${status.state === "online" ? "online" : "offline"}`} />
-              {status.state}
+              {stateLabel}
             </dd>
           </div>
           {status.latencyMs !== undefined && (

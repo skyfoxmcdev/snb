@@ -9,7 +9,17 @@ interface NewsPanelProps {
   announcements: any[];
   buttons: any[];
   lang: Lang;
-  labels: { news: string; noNews: string; exportDiag: string; copyDiag: string; copied: string; openLogs: string };
+  labels: {
+    news: string;
+    noNews: string;
+    exportDiag: string;
+    copyDiag: string;
+    copied: string;
+    openLogs: string;
+    closeNews: string;
+    readMore: string;
+    learnMore: string;
+  };
   copied: boolean;
   onOpenUrl: (url: string) => void;
   onExportDiag: () => void;
@@ -36,7 +46,7 @@ export function NewsPanel({
       <div className="news-sheet-inner">
         <header className="news-head">
           <h2>{labels.news}</h2>
-          <button type="button" className="ghost-button" onClick={onClose} aria-label="Close news">
+          <button type="button" className="ghost-button" onClick={onClose} aria-label={labels.closeNews}>
             <IconClose size={18} />
           </button>
         </header>
@@ -62,7 +72,7 @@ export function NewsPanel({
                 )}
                 {item.link && (
                   <button type="button" className="text-link" onClick={() => onOpenUrl(item.link)}>
-                    <span>{lang === "fr" ? "Lire la suite" : "Read more"}</span>
+                    <span>{labels.readMore}</span>
                     <IconExternal size={14} />
                   </button>
                 )}
@@ -85,7 +95,7 @@ export function NewsPanel({
                     {pickText(announcement.body, lang) && <p>{pickText(announcement.body, lang)}</p>}
                     {announcement.link && (
                       <button type="button" className="text-link" onClick={() => onOpenUrl(announcement.link)}>
-                        <span>{lang === "fr" ? "En savoir plus" : "Learn more"}</span>
+                        <span>{labels.learnMore}</span>
                         <IconExternal size={13} />
                       </button>
                     )}

@@ -194,7 +194,7 @@ export function LibraryPanel(props: LibraryPanelProps) {
                 <div className="library-row" key={entry.name}>
                   <div>
                     <strong>{entry.name}</strong>
-                    <p>{entry.directory ? "folder" : bytes(entry.size)}</p>
+                    <p>{entry.directory ? t("directoryEntry") : bytes(entry.size)}</p>
                   </div>
                   <button type="button" className="text-link text-link--danger" onClick={() => onRemoveContent(entry)}>
                     {t("remove")}

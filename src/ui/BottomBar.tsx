@@ -13,14 +13,22 @@ interface BottomBarProps {
   serverName: string;
   serverOnline: boolean;
   onServer: () => void;
-  labels: { players: string; mojang: string; news: string };
+  labels: {
+    players: string;
+    mojang: string;
+    news: string;
+    mojangOperational: string;
+    mojangDegraded: string;
+    mojangUnavailable: string;
+    mojangUnknown: string;
+  };
 }
 
-const MOJANG_LABEL: Record<MojangState, string> = {
-  operational: "Operational",
-  degraded: "Degraded",
-  unavailable: "Unavailable",
-  unknown: "Unknown",
+const MOJANG_KEYS: Record<MojangState, keyof BottomBarProps["labels"]> = {
+  operational: "mojangOperational",
+  degraded: "mojangDegraded",
+  unavailable: "mojangUnavailable",
+  unknown: "mojangUnknown",
 };
 
 export function BottomBar({
@@ -41,6 +49,7 @@ export function BottomBar({
     playersOnline !== undefined && playersMax !== undefined
       ? `${playersOnline}/${playersMax}`
       : "—";
+  const mojangLabel = labels[MOJANG_KEYS[mojang] || "mojangUnknown"];
 
   return (
     <footer className="bottombar">
@@ -52,8 +61,8 @@ export function BottomBar({
         <span className="bar-divider" aria-hidden="true" />
         <div className="bar-stat">
           <span className="bar-label">{labels.mojang}</span>
-          <span className={`status-dot status-dot--${mojang}`} title={MOJANG_LABEL[mojang]}>
-            <span className="sr-only">{MOJANG_LABEL[mojang]}</span>
+          <span className={`status-dot status-dot--${mojang}`} title={mojangLabel}>
+            <span className="sr-only">{mojangLabel}</span>
           </span>
         </div>
       </div>

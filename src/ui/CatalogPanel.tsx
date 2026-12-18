@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { IconClose } from "./Icons";
+import { errorMessage, errorText } from "../i18n";
 import type { CatalogHit, CatalogInstall, CatalogVersion, Lang } from "../types";
 
 const KINDS = [
@@ -17,12 +18,6 @@ interface CatalogPanelProps {
   gameVersion: string;
   onClose: () => void;
   onInstalled: (kind: string) => void;
-}
-
-function humanError(cause: unknown): string {
-  if (typeof cause === "string") return cause;
-  if (cause && typeof cause === "object" && "code" in cause) return String((cause as { code: unknown }).code);
-  return "unknown_error";
 }
 
 function compact(value: number, lang: Lang) {
@@ -70,7 +65,7 @@ export function CatalogPanel({ lang, t, gameVersion, onClose, onInstalled }: Cat
     } catch (cause) {
       if (ticket.current !== current) return;
       setHits([]);
-      setError(humanError(cause));
+      setError(errorMessage(t, cause));
     } finally {
       if (ticket.current === current) setLoading(false);
     }
@@ -94,7 +89,7 @@ export function CatalogPanel({ lang, t, gameVersion, onClose, onInstalled }: Cat
       setVersions((current) => ({ ...current, [hit.projectId]: found }));
       return found;
     } catch (cause) {
-      setError(humanError(cause));
+      setError(errorMessage(t, cause));
       return [];
     } finally {
       setVersionsLoading(null);
@@ -116,7 +111,7 @@ export function CatalogPanel({ lang, t, gameVersion, onClose, onInstalled }: Cat
       setConfirm(null);
       onInstalled(hit.kind);
     } catch (cause) {
-      setError(humanError(cause));
+      setError(errorMessage(t, cause));
     } finally {
       setInstalling(null);
     }
@@ -127,7 +122,7 @@ export function CatalogPanel({ lang, t, gameVersion, onClose, onInstalled }: Cat
     const list = await loadVersions(hit);
     const recommended = list.find((version) => version.recommended) ?? list[0];
     if (!recommended) {
-      setError("catalog_file_missing");
+      setError(errorText(t, "catalog_file_missing"));
       return;
     }
     if (!recommended.compatible) {
@@ -155,7 +150,6 @@ export function CatalogPanel({ lang, t, gameVersion, onClose, onInstalled }: Cat
     void loadVersions(hit);
   };
 
-  const friendly = (code: string) => code;
   const warning = t("catalogIncompatibleWarning").replace("{version}", gameVersion);
 
   return (
@@ -207,7 +201,7 @@ export function CatalogPanel({ lang, t, gameVersion, onClose, onInstalled }: Cat
         <p className="library-hint">{t("catalogHint")}</p>
         {kind === "mod" && <p className="catalog-note">{t("catalogAllVersionsHint")}</p>}
         {kind === "mod" && <p className="catalog-note">{t("catalogAutoModpack")}</p>}
-        {error && <p className="catalog-error">{friendly(error)}</p>}
+        {error && <p className="catalog-error">{error}</p>}
 
         {confirm && (
           <div className="catalog-confirm" role="alertdialog" aria-label={t("catalogIncompatibleTitle")}>

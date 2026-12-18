@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { IconClose, IconShield } from "./Icons";
+import { errorMessage, errorText, fillTemplate } from "../i18n";
 import type { GuardFinding, GuardPayload, Lang } from "../types";
 
 interface ShieldPanelProps {
@@ -11,10 +12,66 @@ interface ShieldPanelProps {
 
 const SEVERITY_RANK: Record<string, number> = { critical: 0, high: 1, medium: 2, low: 3 };
 
-function humanError(cause: unknown): string {
-  if (typeof cause === "string") return cause;
-  if (cause && typeof cause === "object" && "code" in cause) return String((cause as { code: unknown }).code);
-  return "unknown_error";
+const QUARANTINE_KEYS: Record<string, string> = {
+  "Modifié depuis l'installation": "guardFinding_mod_modified_title",
+  "Mod non vérifié": "guardFinding_unverified_mod_title",
+  "Argument de lancement non sûr": "guardFinding_unsafe_jvm_argument_title",
+  "Textures de base transparentes (X-Ray)": "guardFinding_xray_textures_title",
+  "Banned by the server": "guardRule_server_banned_name",
+  "Banned mod id": "guardRule_server_banned_mod",
+  "Banned file hash": "guardRule_server_banned_hash",
+  "X-Ray resource pack": "guardRule_builtin_xray_pack",
+  "Fullbright / Night vision pack": "guardRule_builtin_fullbright_pack",
+  "See-through shader": "guardRule_builtin_xray_shader",
+  "Fullbright shader": "guardRule_builtin_fullbright_shader",
+  "Cheat menu": "guardRule_builtin_cheatmenu",
+  "World Downloader": "guardRule_builtin_worlddownloader",
+  "Auto Clicker": "guardRule_builtin_autoclicker",
+};
+
+/** Localizes backend guard findings, whose stored titles are not language-neutral. */
+function findingTitle(finding: GuardFinding, t: (key: string) => string): string {
+  switch (finding.code) {
+    case "mod_modified":
+      return t("guardFinding_mod_modified_title");
+    case "unverified_mod":
+      return t("guardFinding_unverified_mod_title");
+    case "xray_textures":
+      return t("guardFinding_xray_textures_title");
+    case "unsafe_jvm_argument":
+      return t("guardFinding_unsafe_jvm_argument_title");
+    case "matched_rule": {
+      const key = `guardRule_${(finding.ruleId || "").replace(/[^a-zA-Z0-9]+/g, "_")}`;
+      const translated = t(key);
+      return translated === key ? finding.title : translated;
+    }
+    default:
+      return finding.title;
+  }
+}
+
+function findingDetail(finding: GuardFinding, t: (key: string) => string): string {
+  switch (finding.code) {
+    case "mod_modified":
+      return t("guardFinding_mod_modified_detail");
+    case "unverified_mod":
+      return t("guardFinding_unverified_mod_detail");
+    case "xray_textures":
+      return fillTemplate(t("guardFinding_xray_textures_detail"), { evidence: finding.matched || "" });
+    case "unsafe_jvm_argument":
+      return t("guardFinding_unsafe_jvm_argument_detail");
+    case "matched_rule":
+      return finding.location === "resourcepacks" || finding.location === "shaderpacks"
+        ? t("guardFinding_matched_rule_pack_detail")
+        : t("guardFinding_matched_rule_mod_detail");
+    default:
+      return finding.detail;
+  }
+}
+
+function quarantineReason(reason: string, t: (key: string) => string): string {
+  const key = QUARANTINE_KEYS[reason];
+  return key ? t(key) : reason;
 }
 
 function statusOf(payload: GuardPayload | null): string {
@@ -44,11 +101,11 @@ export function ShieldPanel({ lang, t, onClose }: ShieldPanelProps) {
     try {
       apply(await invoke<GuardPayload>("anticheat_scan"));
     } catch (cause) {
-      setError(humanError(cause));
+      setError(errorMessage(t, cause));
     } finally {
       setBusy(null);
     }
-  }, [apply]);
+  }, [apply, t]);
 
   useEffect(() => {
     void scan();
@@ -61,7 +118,7 @@ export function ShieldPanel({ lang, t, onClose }: ShieldPanelProps) {
       apply(await invoke<GuardPayload>("anticheat_quarantine"));
       setNotice(t("guardQuarantined"));
     } catch (cause) {
-      setError(humanError(cause));
+      setError(errorMessage(t, cause));
     } finally {
       setBusy(null);
     }
@@ -74,7 +131,7 @@ export function ShieldPanel({ lang, t, onClose }: ShieldPanelProps) {
       apply(await invoke<GuardPayload>("anticheat_restore", { id }));
       setNotice(t("guardRestored"));
     } catch (cause) {
-      setError(humanError(cause));
+      setError(errorMessage(t, cause));
     } finally {
       setBusy(null);
     }
@@ -82,10 +139,10 @@ export function ShieldPanel({ lang, t, onClose }: ShieldPanelProps) {
 
   const exportReport = async () => {
     try {
-      const path = await invoke<string | null>("anticheat_export");
+      const path = await invoke<string | null>("anticheat_export", { language: lang });
       if (path) setNotice(t("guardExported"));
     } catch (cause) {
-      setError(humanError(cause));
+      setError(errorMessage(t, cause));
     }
   };
 
@@ -95,7 +152,7 @@ export function ShieldPanel({ lang, t, onClose }: ShieldPanelProps) {
       await navigator.clipboard.writeText(JSON.stringify(payload.report, null, 2));
       setNotice(t("guardCopied"));
     } catch {
-      setError("clipboard_unavailable");
+      setError(errorText(t, "clipboard_unavailable"));
     }
   };
 
@@ -205,12 +262,12 @@ export function ShieldPanel({ lang, t, onClose }: ShieldPanelProps) {
                 <span className={`guard-chip guard-chip--${finding.severity}`}>
                   {t(`guardSeverity_${finding.severity}`)}
                 </span>
-                <strong>{finding.title}</strong>
+                <strong>{findingTitle(finding, t)}</strong>
               </div>
               <p>
                 {finding.target} · {t(`guardCat_${finding.category}`)} · {finding.location}
               </p>
-              <p className="row-description">{finding.detail}</p>
+              <p className="row-description">{findingDetail(finding, t)}</p>
               {finding.matched && <p className="guard-matched">{finding.matched}</p>}
             </div>
           ))}
@@ -223,7 +280,7 @@ export function ShieldPanel({ lang, t, onClose }: ShieldPanelProps) {
                   <div>
                     <strong>{entry.fileName}</strong>
                     <p>
-                      {entry.reason} ·{" "}
+                      {quarantineReason(entry.reason, t)} ·{" "}
                       {new Date(entry.quarantinedAtMs).toLocaleString(locale)}
                     </p>
                   </div>

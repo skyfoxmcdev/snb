@@ -4,7 +4,7 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import "./styles.css";
-import { pickText, strings } from "./i18n";
+import { errorMessage, errorParts, errorText, fillTemplate, pickText, resolveLanguage, strings } from "./i18n";
 import { brandingDefaults } from "./branding";
 import type {
   Backup,
@@ -32,17 +32,6 @@ import { ShieldPanel } from "./ui/ShieldPanel";
 import { InstallProgress } from "./ui/InstallProgress";
 import { Onboarding } from "./ui/Onboarding";
 import { UpdateGate } from "./ui/UpdateGate";
-
-function humanError(error: unknown): string {
-  if (typeof error === "string") return error;
-  if (error && typeof error === "object" && "code" in error) return String((error as { code: unknown }).code);
-  return "unknown_error";
-}
-
-function installError(error: InstallReport["error"]): string {
-  if (!error) return "unknown_error";
-  return error.detail ? `${error.code} · ${error.detail}` : error.code;
-}
 
 export default function App() {
   const [boot, setBoot] = useState<Bootstrap | null>(null);
@@ -81,14 +70,7 @@ export default function App() {
   const [splashLeaving, setSplashLeaving] = useState(false);
 
   const settings = boot?.settings;
-  const lang: Lang =
-    settings?.language === "fr"
-      ? "fr"
-      : settings?.language === "en"
-        ? "en"
-        : navigator.language.startsWith("fr")
-          ? "fr"
-          : "en";
+  const lang: Lang = resolveLanguage(settings?.language);
   const t = useCallback((key: string) => strings[lang][key] || strings.en[key] || key, [lang]);
 
   const refresh = useCallback(
@@ -108,12 +90,12 @@ export default function App() {
         setOnboardName((current) => current || payload.settings.username);
         setOnboardDir((current) => current || payload.settings.gameDir);
       } catch (cause) {
-        setError(humanError(cause));
+        setError(errorMessage(t, cause));
       } finally {
         if (!quiet) setLoading(false);
       }
     },
-    [],
+    [t],
   );
 
   useEffect(() => {
@@ -173,7 +155,8 @@ export default function App() {
       if (colors.background) root.style.setProperty("--bg", colors.background);
     }
     document.documentElement.lang = lang;
-  }, [boot, lang]);
+    document.title = t("windowTitle");
+  }, [boot, lang, t]);
 
   // Fade the splash out over the main menu instead of unmounting it in one frame.
   useEffect(() => {
@@ -237,7 +220,7 @@ export default function App() {
       setBoot((current) => (current ? { ...current, settings: saved } : current));
       await runInstall(false);
     } catch (cause) {
-      setError(humanError(cause));
+      setError(errorMessage(t, cause));
     } finally {
       setBusyAction(null);
     }
@@ -250,10 +233,12 @@ export default function App() {
     try {
       const report = await invoke<InstallReport>("install_game", { repair });
       setInstallReport(report);
-      if (!report.ready && report.error) setError(installError(report.error));
+      if (!report.ready && report.error) {
+        setError(errorText(t, report.error.code, report.error.params, report.error.detail));
+      }
       if (report.ready) await refresh(true);
     } catch (cause) {
-      setError(humanError(cause));
+      setError(errorMessage(t, cause));
     } finally {
       setInstalling(false);
     }
@@ -266,11 +251,10 @@ export default function App() {
     try {
       await invoke("launch_game");
     } catch (cause) {
-      const code = humanError(cause);
-      if (code === "anticheat_blocked") {
+      if (errorParts(cause).code === "anticheat_blocked") {
         setGuardBlocked(true);
       } else {
-        setError(code);
+        setError(errorMessage(t, cause));
       }
       setLaunching(false);
     }
@@ -282,7 +266,7 @@ export default function App() {
     try {
       await invoke("install_update");
     } catch (cause) {
-      setUpdateError(humanError(cause));
+      setUpdateError(errorMessage(t, cause));
       setUpdating(false);
     }
   };
@@ -304,7 +288,7 @@ export default function App() {
         if (jars.length === 0) return;
         void invoke<number>("add_mod_paths", { paths: jars }).then(async (added) => {
           await loadMods();
-          if (added < jars.length) setError("some_mods_skipped");
+          if (added < jars.length) setError(errorText(t, "some_mods_skipped"));
         });
       })
       .then((fn) => {
@@ -314,7 +298,7 @@ export default function App() {
       disposed = true;
       unlisten?.();
     };
-  }, [library]);
+  }, [library, t]);
 
   const loadMods = async () => setMods(await invoke<ModView[]>("list_mods"));
 
@@ -378,7 +362,7 @@ export default function App() {
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1800);
     } catch {
-      setError("clipboard_unavailable");
+      setError(errorText(t, "clipboard_unavailable"));
     }
   };
 
@@ -464,7 +448,8 @@ export default function App() {
 
       <div className="app-shell app-shell--enter">
         <TitleBar
-          title="Sky & Beyond Launcher"
+          title={t("windowTitle")}
+          labels={{ minimize: t("minimize"), maximize: t("maximize"), close: t("close") }}
           onMinimize={minimizeWindow}
           onMaximize={toggleMaximize}
           onClose={closeWindow}
@@ -521,6 +506,7 @@ export default function App() {
             updating={updating}
             progress={updateProgress}
             error={updateError}
+            lang={lang}
             t={t}
             onInstall={() => void startUpdate()}
             onRetry={() => void refresh()}
@@ -542,7 +528,7 @@ export default function App() {
             onName={setOnboardName}
             onDir={setOnboardDir}
             onBrowse={async () => {
-              const picked = await invoke<string | null>("pick_directory");
+              const picked = await invoke<string | null>("pick_directory", { language: lang });
               if (picked) setOnboardDir(picked);
             }}
             onBegin={() => void saveProfile()}
@@ -559,7 +545,7 @@ export default function App() {
               username={boot.settings.username}
               avatarUrl={playerIconUrl}
               open={accountOpen}
-              version={boot.launcherVersion}
+              versionLabel={fillTemplate(t("launcherVersionLabel"), { version: boot.launcherVersion })}
               onToggle={() => {
                 setAccountOpen((open) => !open);
                 setServerOpen(false);
@@ -587,6 +573,7 @@ export default function App() {
                 folder: t("folder"),
                 backups: t("backups"),
                 mods: t("mods"),
+                playerFallback: t("playerFallback"),
               }}
             />
 
@@ -609,6 +596,17 @@ export default function App() {
               links={{
                 website: boot.remote?.launcher?.links?.website,
                 discord: boot.remote?.launcher?.links?.discord,
+              }}
+              labels={{
+                navigation: t("quickNavigation"),
+                settings: t("settings"),
+                mods: t("mods"),
+                guard: t("guard"),
+                discover: t("discover"),
+                content: t("content"),
+                backups: t("backups"),
+                website: t("website"),
+                discord: t("discord"),
               }}
             />
 
@@ -692,7 +690,15 @@ export default function App() {
                 setServerOpen((open) => !open);
                 setAccountOpen(false);
               }}
-              labels={{ players: t("playersLabel"), mojang: t("mojang"), news: t("news") }}
+              labels={{
+                players: t("playersLabel"),
+                mojang: t("mojang"),
+                news: t("news"),
+                mojangOperational: t("mojangOperational"),
+                mojangDegraded: t("mojangDegraded"),
+                mojangUnavailable: t("mojangUnavailable"),
+                mojangUnknown: t("mojangUnknown"),
+              }}
             />
 
             <ServerPopover
@@ -710,6 +716,9 @@ export default function App() {
                 latency: t("latency"),
                 refresh: t("refresh"),
                 status: t("status"),
+                online: t("online"),
+                offline: t("offline"),
+                unknown: t("unknown"),
               }}
               onRefresh={() => void refreshServer()}
             />
@@ -728,10 +737,13 @@ export default function App() {
                 copyDiag: t("copyDiag"),
                 copied: t("copied"),
                 openLogs: t("openLogs"),
+                closeNews: t("closeNews"),
+                readMore: t("readMore"),
+                learnMore: t("learnMore"),
               }}
               copied={copied}
               onOpenUrl={openUrl}
-              onExportDiag={() => void invoke("export_diagnostics").catch((cause) => setError(humanError(cause)))}
+              onExportDiag={() => void invoke("export_diagnostics", { language: lang }).catch((cause) => setError(errorMessage(t, cause)))}
               onCopySummary={() => void copySummary()}
               onOpenLogs={() => void invoke("open_folder", { kind: "logs" })}
             />
@@ -770,7 +782,7 @@ export default function App() {
                   setCatalogOpen(true);
                 }}
                 onAddMods={async () => {
-                  await invoke("pick_and_add_mods");
+                  await invoke("pick_and_add_mods", { language: lang });
                   await loadMods();
                 }}
                 onToggleMod={async (mod) => {
@@ -790,11 +802,11 @@ export default function App() {
                       setError(t("worldMissing"));
                       return;
                     }
-                    await invoke("pick_and_add_datapacks", { world: selectedWorld });
+                    await invoke("pick_and_add_datapacks", { world: selectedWorld, language: lang });
                     await loadContent("datapack");
                     return;
                   }
-                  await invoke("pick_and_add_content", { kind: contentKind });
+                  await invoke("pick_and_add_content", { kind: contentKind, language: lang });
                   await loadContent(contentKind);
                 }}
                 onRemoveContent={async (entry) => {
