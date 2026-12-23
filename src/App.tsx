@@ -118,7 +118,10 @@ export default function App() {
       if (!disposed) void refresh(true);
     }).then((un) => unlisteners.push(un));
     void listen("game-started", () => {
-      if (!disposed) setLaunching(false);
+      if (!disposed) {
+        setLaunching(false);
+        setBoot((current) => (current ? { ...current, gameRunning: true } : current));
+      }
     }).then((un) => unlisteners.push(un));
     void listen("game-exited", () => {
       if (!disposed) {
@@ -621,6 +624,13 @@ export default function App() {
               </div>
             )}
 
+            {launching && (
+              <div className="stage-launching" role="status" aria-live="polite">
+                <span className="launch-spinner" aria-hidden="true" />
+                <span>{t("launchingGame")}</span>
+              </div>
+            )}
+
             {hasNotice && (
               <div className="stage-notices">
                 {guardBlocked && (
@@ -680,6 +690,7 @@ export default function App() {
               }}
               playLabel={playLabel}
               playDisabled={playDisabled}
+              playBusy={launching || installing}
               onPlay={() => {
                 if (boot.readiness.ready) void play();
                 else void runInstall(false);

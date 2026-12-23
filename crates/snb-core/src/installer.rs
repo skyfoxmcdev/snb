@@ -417,6 +417,7 @@ pub fn install(
                 let result = distant_horizons::sync(
                     &downloader,
                     config,
+                    false,
                     paths,
                     cancel,
                     logger,

@@ -9,6 +9,7 @@ interface BottomBarProps {
   onNews: () => void;
   playLabel: string;
   playDisabled: boolean;
+  playBusy?: boolean;
   onPlay: () => void;
   serverName: string;
   serverOnline: boolean;
@@ -39,6 +40,7 @@ export function BottomBar({
   onNews,
   playLabel,
   playDisabled,
+  playBusy,
   onPlay,
   serverName,
   serverOnline,
@@ -80,11 +82,13 @@ export function BottomBar({
       <div className="bar-side bar-side--right">
         <button
           type="button"
-          className="play-action"
+          className={`play-action${playBusy ? " play-action--busy" : ""}`}
           onClick={onPlay}
           disabled={playDisabled}
+          aria-busy={playBusy || undefined}
         >
-          {playLabel}
+          {playBusy && <span className="play-spinner" aria-hidden="true" />}
+          <span>{playLabel}</span>
         </button>
         <span className="bar-divider" aria-hidden="true" />
         <button type="button" className="server-trigger" onClick={onServer}>

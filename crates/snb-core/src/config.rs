@@ -215,6 +215,11 @@ pub struct DistantHorizonsData {
     pub url: String,
     pub sha256: String,
     pub size: u64,
+    /// Number of `<url>.part001`, `<url>.part002`, ... files that must be
+    /// downloaded and joined into the archive. `0` or `1` means the URL is the
+    /// complete archive itself. GitHub rejects files over 100 MiB, so a large
+    /// LOD archive is published in parts.
+    pub parts: u32,
     /// Folder under `Distant_Horizons_server_data`; defaults to the server
     /// display name, which is also the multiplayer entry the launcher writes.
     pub folder: String,
@@ -240,6 +245,9 @@ impl DistantHorizonsData {
         if self.size > 8 * 1024 * 1024 * 1024 {
             return None;
         }
+        if self.parts > 16 {
+            return None;
+        }
         let folder = sanitize_file_name(&self.folder).ok()?;
         if folder.starts_with('.') {
             return None;
@@ -249,6 +257,7 @@ impl DistantHorizonsData {
             url,
             sha256,
             size: self.size,
+            parts: self.parts,
             folder,
             version: if version.is_empty() {
                 "published".to_string()

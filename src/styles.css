@@ -200,6 +200,7 @@ p { margin: 0; }
 .news-trigger svg { transition: transform 0.32s var(--ease); }
 .news-trigger--open svg { transform: rotate(180deg); }
 .play-action {
+  display: inline-flex; align-items: center; gap: 12px;
   font-size: clamp(28px, 2.9vw, 36px); font-weight: 800; line-height: 1;
   letter-spacing: 0.05em; text-transform: uppercase; color: #fff;
   text-shadow: 0 2px 26px rgba(0, 0, 0, 0.35);
@@ -208,6 +209,13 @@ p { margin: 0; }
 .play-action:hover:not(:disabled) { opacity: 0.82; }
 .play-action:active:not(:disabled) { transform: scale(0.985); }
 .play-action:disabled { opacity: 0.55; cursor: default; }
+.play-action--busy:disabled { opacity: 0.92; }
+.play-spinner, .launch-spinner {
+  display: inline-block; width: 0.55em; height: 0.55em; flex: 0 0 auto;
+  border: 2px solid rgba(255, 255, 255, 0.28); border-top-color: #fff;
+  border-radius: 50%; animation: spin 0.8s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
 .server-trigger {
   display: flex; align-items: center; gap: 9px; min-width: 168px; max-width: 260px;
   font-size: 13px; color: rgba(255, 255, 255, 0.84);
@@ -262,6 +270,15 @@ p { margin: 0; }
 .stage-notice .text-link { font-size: 10px; color: rgba(255, 255, 255, 0.9); border-bottom: 1px solid rgba(255, 255, 255, 0.4); }
 
 .stage-progress { position: absolute; left: 50%; bottom: 114px; transform: translateX(-50%); width: min(420px, 60vw); z-index: 7; }
+.stage-launching {
+  position: absolute; left: 50%; bottom: 118px; transform: translateX(-50%); z-index: 7;
+  display: flex; align-items: center; gap: 10px; padding: 9px 16px;
+  border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 999px;
+  background: rgba(8, 13, 22, 0.78); backdrop-filter: blur(8px);
+  color: rgba(255, 255, 255, 0.92); font-size: 12px; letter-spacing: 0.04em;
+  white-space: nowrap; pointer-events: none;
+}
+.stage-launching .launch-spinner { width: 14px; height: 14px; border-width: 2px; }
 .stage-progress-actions { display: flex; justify-content: flex-end; margin-top: 8px; }
 .stage-progress-actions .text-link { color: rgba(255, 255, 255, 0.55); }
 .install-progress { margin-top: 18px; }
@@ -701,6 +718,7 @@ select:focus { border-color: rgba(255, 255, 255, 0.5); }
   .news-sheet { bottom: 96px; height: min(64vh, 480px); }
   .stage-notices { bottom: 150px; }
   .stage-progress { bottom: 150px; }
+  .stage-launching { bottom: 150px; }
   .readiness-hint { display: none; }
   .settings-body { grid-template-columns: 1fr; }
   .settings-nav { flex-direction: row; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--hair-soft); padding: 12px 16px; }

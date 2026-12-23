@@ -356,24 +356,28 @@ async fn install_game(app: AppHandle, state: State<'_, AppState>, repair: bool) 
         .lock()
         .ok()
         .and_then(|remote| remote.launcher.automodpack.clone());
-    // The installation owns the Distant Horizons cache while it runs, so the
-    // startup sync cannot download the same archive concurrently. If that sync
-    // is already running, the installer leaves the data to it.
-    let owns_dh_sync = state
-        .dh_syncing
-        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
-        .is_ok();
-    let distant_horizons_data = if owns_dh_sync {
-        state
-            .remote
-            .lock()
-            .ok()
-            .and_then(|remote| remote.server.distant_horizons.clone())
-    } else {
-        None
-    };
+    // The installation always owns the Distant Horizons cache while it runs.
+    // If the startup sync is still downloading, wait for it to release the
+    // lock so a first installation never finishes without the LOD data.
+    let distant_horizons_data = state
+        .remote
+        .lock()
+        .ok()
+        .and_then(|remote| remote.server.distant_horizons.clone());
+    let dh_syncing = state.dh_syncing.clone();
     let emit_handle = app.clone();
     let installed = tauri::async_runtime::spawn_blocking(move || {
+        let mut owns_dh_sync = false;
+        while !cancel.load(Ordering::Relaxed) {
+            if dh_syncing
+                .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+                .is_ok()
+            {
+                owns_dh_sync = true;
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(200));
+        }
         let report = install(
             &runtime,
             published_automodpack.as_ref(),
@@ -381,7 +385,11 @@ async fn install_game(app: AppHandle, state: State<'_, AppState>, repair: bool) 
             &paths,
             &mut working,
             endpoint.as_ref(),
-            distant_horizons_data.as_ref(),
+            if owns_dh_sync {
+                distant_horizons_data.as_ref()
+            } else {
+                None
+            },
             if repair { InstallMode::Repair } else { InstallMode::Install },
             &cancel,
             &logger,
@@ -389,12 +397,12 @@ async fn install_game(app: AppHandle, state: State<'_, AppState>, repair: bool) 
                 let _ = emit_handle.emit("install-progress", report);
             },
         );
+        if owns_dh_sync {
+            dh_syncing.store(false, Ordering::SeqCst);
+        }
         (report, working)
     })
     .await;
-    if owns_dh_sync {
-        state.dh_syncing.store(false, Ordering::SeqCst);
-    }
     let (result, working) = installed
         .map_err(|error| UserError::with_detail("installation_failed", error.to_string()))?;
     // The install only owns the detected Java path: writing its whole start-up
@@ -961,6 +969,7 @@ async fn sync_distant_horizons(state: State<'_, AppState>) -> Result<DistantHori
                 distant_horizons::sync(
                     &downloader,
                     &config,
+                    false,
                     &paths,
                     &cancel,
                     &logger,
@@ -977,6 +986,73 @@ async fn sync_distant_horizons(state: State<'_, AppState>) -> Result<DistantHori
         Err(error) => {
             state.dh_syncing.store(false, Ordering::SeqCst);
             Err(UserError::with_detail("catalog_failed", error.to_string()))
+        }
+    }
+}
+
+/// Force a fresh download of the server's Distant Horizons LOD data, even when
+/// the local marker says it is already current. Used by the Settings button.
+#[tauri::command]
+async fn force_sync_distant_horizons(
+    state: State<'_, AppState>,
+) -> Result<DistantHorizonsSync, UserError> {
+    if state.game_running.load(Ordering::Relaxed) {
+        return Err(UserError::new("game_running"));
+    }
+    if state.installing.load(Ordering::Relaxed) {
+        return Err(UserError::new("installation_in_progress"));
+    }
+    if state
+        .dh_syncing
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .is_err()
+    {
+        return Err(UserError::new("distant_horizons_busy"));
+    }
+    let settings = current_settings(&state);
+    let paths = game_paths(&state, &settings);
+    let logger = state.logger.clone();
+    let syncing = state.dh_syncing.clone();
+    let loader = state.loader.clone();
+    let remote = state.remote.clone();
+    let configured = state
+        .remote
+        .lock()
+        .ok()
+        .and_then(|remote| remote.server.distant_horizons.clone());
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        let configured = configured.or_else(|| {
+            let snapshot = loader.load();
+            let value = snapshot.server.distant_horizons.clone();
+            if let Ok(mut current) = remote.lock() {
+                *current = snapshot;
+            }
+            value
+        });
+        let outcome = match configured {
+            None => Err(AppError::new("distant_horizons_unconfigured")),
+            Some(config) => Downloader::new().and_then(|downloader| {
+                let cancel = AtomicBool::new(false);
+                distant_horizons::sync(
+                    &downloader,
+                    &config,
+                    true,
+                    &paths,
+                    &cancel,
+                    &logger,
+                    &mut |_, _| {},
+                )
+            }),
+        };
+        syncing.store(false, Ordering::SeqCst);
+        outcome.map_err(user)
+    })
+    .await;
+    match result {
+        Ok(inner) => inner,
+        Err(error) => {
+            state.dh_syncing.store(false, Ordering::SeqCst);
+            Err(UserError::with_detail("distant_horizons_failed", error.to_string()))
         }
     }
 }
@@ -1617,6 +1693,7 @@ fn main() {
             catalog_versions,
             install_catalog_item,
             sync_distant_horizons,
+            force_sync_distant_horizons,
             list_mods,
             add_mod_paths,
             pick_and_add_mods,

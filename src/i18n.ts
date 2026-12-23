@@ -1,7 +1,7 @@
 import type { Lang, Localized } from "./types";
 
 const fr: Record<string, string> = {
-  play: "Jouer", install: "Installer", installing: "Installation…", launching: "Lancement…",
+  play: "Jouer", install: "Installer", installing: "Installation…", launching: "Lancement…", launchingGame: "Lancement de Minecraft en cours…",
   online: "En ligne", offline: "Hors ligne", unknown: "Statut inconnu", maintenance: "Maintenance",
   settings: "Paramètres", mods: "Mods", backups: "Sauvegardes", diagnostics: "Diagnostic",
   welcome: "Bienvenue dans Sky & Beyond", intro: "Le ciel n'est qu'un début. Choisissez votre pseudo et votre dossier, le launcher prépare tout.",
@@ -122,10 +122,14 @@ const fr: Record<string, string> = {
   ledeBackups: "Sauvegardes automatiques des mondes.",
   ledeFolders: "Accès direct aux dossiers de l'instance.",
   ledeAbout: "Versions installées et réparation.",
+  dhTitle: "Données Distant Horizons",
+  dhHint: "Télécharge à nouveau la carte Distant Horizons du serveur et remplace le fichier local.",
+  dhButton: "Forcer le téléchargement", dhBusy: "Téléchargement…",
+  dhDone: "Données Distant Horizons installées",
 };
 
 const en: Record<string, string> = {
-  play: "Play", install: "Install", installing: "Installing…", launching: "Launching…",
+  play: "Play", install: "Install", installing: "Installing…", launching: "Launching…", launchingGame: "Starting Minecraft…",
   online: "Online", offline: "Offline", unknown: "Status unknown", maintenance: "Maintenance",
   settings: "Settings", mods: "Mods", backups: "Backups", diagnostics: "Diagnostics",
   welcome: "Welcome to Sky & Beyond", intro: "The sky is only the beginning. Choose a username and folder; the launcher does the rest.",
@@ -246,6 +250,10 @@ const en: Record<string, string> = {
   ledeBackups: "Automatic world backups.",
   ledeFolders: "Direct access to the instance folders.",
   ledeAbout: "Installed versions and repair.",
+  dhTitle: "Distant Horizons data",
+  dhHint: "Download the server's Distant Horizons map again and replace the local file.",
+  dhButton: "Force download", dhBusy: "Downloading…",
+  dhDone: "Distant Horizons data installed",
 };
 
 type ErrorCopy = { fr: string; en: string };
@@ -297,6 +305,10 @@ const errors: Record<string, ErrorCopy> = {
   distant_horizons_archive_unsafe: { fr: "L'archive Distant Horizons contient un chemin non sûr.", en: "The Distant Horizons archive contains an unsafe path." },
   distant_horizons_checksum_missing: { fr: "L'empreinte de l'archive Distant Horizons est manquante.", en: "The Distant Horizons archive checksum is missing." },
   distant_horizons_target_invalid: { fr: "Le dossier de destination Distant Horizons est invalide.", en: "The Distant Horizons destination folder is invalid." },
+  distant_horizons_unconfigured: { fr: "Les données Distant Horizons ne sont pas configurées.", en: "Distant Horizons data is not configured." },
+  distant_horizons_busy: { fr: "Un téléchargement des données Distant Horizons est déjà en cours.", en: "A Distant Horizons data download is already in progress." },
+  distant_horizons_failed: { fr: "Le téléchargement des données Distant Horizons a échoué.", en: "The Distant Horizons data download failed." },
+  distant_horizons_unavailable: { fr: "Les données Distant Horizons du serveur sont indisponibles.", en: "The server's Distant Horizons data is unavailable." },
   download_failed: { fr: "Le téléchargement a échoué.", en: "The download failed." },
   download_incomplete: { fr: "Le téléchargement est incomplet.", en: "The download is incomplete." },
   download_resume_failed: { fr: "Impossible de reprendre le téléchargement.", en: "The download could not be resumed." },

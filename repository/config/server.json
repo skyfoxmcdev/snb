@@ -22,9 +22,10 @@
   ],
   "distantHorizons": {
     "url": "https://skyfoxmcdev.github.io/snb/server/distant-horizons.zip",
-    "sha256": "",
-    "size": 0,
+    "sha256": "37495e30d9fad85da31d3f65190f1a59c547194355675e30b6a5da3eace29c4f",
+    "size": 146802445,
+    "parts": 2,
     "folder": "Sky & Beyond",
-    "version": "2026-12"
+    "version": "2026-12-23"
   }
 }

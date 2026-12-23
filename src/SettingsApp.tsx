@@ -105,6 +105,8 @@ export default function SettingsApp() {
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
   const [repair, setRepair] = useState<InstallReport | null>(null);
+  const [dhBusy, setDhBusy] = useState(false);
+  const [dhStatus, setDhStatus] = useState("");
   const [section, setSection] = useState<Section>("profile");
   const unsaved = useRef(false);
 
@@ -199,6 +201,22 @@ export default function SettingsApp() {
       }
     } catch (cause) {
       setError(errorMessage(t, cause));
+    }
+  };
+
+  const forceDistantHorizons = async () => {
+    setError("");
+    setDhStatus(t("dhBusy"));
+    setDhBusy(true);
+    try {
+      const result = await invoke<{ status: string; folder: string; files: number; bytes: number }>(
+        "force_sync_distant_horizons",
+      );
+      setDhStatus(`${t("dhDone")} (${result.folder})`);
+    } catch (cause) {
+      setDhStatus(errorMessage(t, cause));
+    } finally {
+      setDhBusy(false);
     }
   };
 
@@ -539,6 +557,24 @@ export default function SettingsApp() {
                 <div className="settings-control">
                   <button type="button" className="text-link" onClick={() => void runRepair()}>
                     {t("repair")}
+                  </button>
+                </div>
+              </div>
+
+              <div className="settings-row">
+                <div className="settings-row-label">
+                  <strong>{t("dhTitle")}</strong>
+                  <span>{t("dhHint")}</span>
+                  {dhStatus && <span>{dhStatus}</span>}
+                </div>
+                <div className="settings-control">
+                  <button
+                    type="button"
+                    className="text-link"
+                    disabled={dhBusy}
+                    onClick={() => void forceDistantHorizons()}
+                  >
+                    {dhBusy ? t("dhBusy") : t("dhButton")}
                   </button>
                 </div>
               </div>

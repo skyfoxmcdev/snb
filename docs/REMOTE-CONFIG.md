@@ -42,22 +42,26 @@ Publishes the server's pre-generated Distant Horizons LOD database so a player s
 ```json
 "distantHorizons": {
   "url": "https://skyfoxmcdev.github.io/snb/server/distant-horizons.zip",
-  "sha256": "",
-  "size": 0,
+  "sha256": "37495e30d9fad85da31d3f65190f1a59c547194355675e30b6a5da3eace29c4f",
+  "size": 146802445,
+  "parts": 2,
   "folder": "Sky & Beyond",
-  "version": "2026-12"
+  "version": "2026-12-23"
 }
 ```
 
 | Field | Notes |
 | --- | --- |
-| `url` | HTTPS URL of a zip whose **contents** are the server folder (`overworld/DistantHorizons.sqlite`, `DIM-1/...`). |
+| `url` | HTTPS URL of a zip whose **contents** are the server folder (`<level folder>/DistantHorizons.sqlite`). |
 | `sha256` | 64 hex characters. Empty means the launcher reads `<url>.sha256` (first token of a one-line file) next to the archive. |
-| `size` | Compressed size in bytes; `0` means it is read from the download. |
+| `size` | Size in bytes of the complete archive; `0` means it is read from the download. |
+| `parts` | Optional. `2` or more means the archive is split into `<url>.part001`, `<url>.part002`, ... and joined before verification. `0` or `1` means `url` is the complete archive. GitHub rejects files over 100 MiB, so the 147 MB LOD archive is published in two parts. |
 | `folder` | Folder under `Distant_Horizons_server_data`. Empty defaults to `displayName`, which is also the multiplayer entry name. |
 | `version` | Opaque revision marker; change it to force a re-download. |
 
-Downloads are size/checksum-verified, extracted with path-traversal protection into a staging directory, and only swapped in after a complete extraction. An absent archive, invalid digest or offline network produces a warning (install step and log) and never blocks the launcher or the game.
+The launcher extracts the archive with path-traversal protection into a staging directory, then copies each file into `Distant_Horizons_server_data/<folder>/`. For the Sky & Beyond map the archive root contains `lq8scdii8ckmq@minecraft@@overworld/DistantHorizons.sqlite`, so the final file is `Distant_Horizons_server_data/Sky & Beyond/lq8scdii8ckmq@minecraft@@overworld/DistantHorizons.sqlite`. An existing `DistantHorizons.sqlite` is replaced in place, its stale `-wal`/`-shm` sidecars are removed, and unrelated files or other dimensions are kept. Downloads are size/checksum-verified; when `parts` is set, the assembled archive is verified before extraction. An absent archive, invalid digest or offline network produces a warning (install step and log) and never blocks the launcher or the game.
+
+Players can force a new download from **Settings → About → Distant Horizons data → Force download**. The button ignores the local revision marker and replaces the local database with the published one. It is disabled while Minecraft is running.
 
 ### Contract for the owner's server-side service
 
@@ -181,7 +185,7 @@ See [UPDATES-AND-ROLLBACK.md](UPDATES-AND-ROLLBACK.md). The shipped starter is `
 
 ## Distant Horizons data
 
-The archive is fetched once per revision at startup and during installation; the `.snb/distant-horizons/installed.json` marker records the digest, revision and folder so an up-to-date client does not download it again. Publishing new LOD data only requires uploading the zip (and its `.sha256` sidecar) to the same URL, or changing `sha256`/`version` in `server.json`. The game must be closed while the cache is replaced; the startup sync is skipped while Minecraft runs.
+The archive is fetched once per revision at startup and during installation; the `.snb/distant-horizons/installed.json` marker records the digest, revision and folder so an up-to-date client does not download it again. Publishing new LOD data requires uploading the zip parts (and the `.sha256` sidecar) to `repository/server/` and updating `sha256`, `size`, `parts` and `version` in `server.json`. Keep every part below 100 MiB for GitHub. The game must be closed while the cache is replaced; the startup sync is skipped while Minecraft runs.
 
 ## Caching and failure behavior
 
