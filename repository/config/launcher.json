@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "latestVersion": "0.6.0",
-  "minimumVersion": "0.6.0",
+  "latestVersion": "0.7.0",
+  "minimumVersion": "0.7.0",
   "notes": {
-    "en": "Distant Horizons map data: the launcher now installs the server's pre-generated LOD database in the Distant_Horizons_server_data folder, so the whole map shows as soon as you join. Players can download the data again from Settings → About → Distant Horizons data → Force download. A progress indicator now shows while Minecraft starts.",
-    "fr": "Données de carte Distant Horizons : le launcher installe maintenant la base de données LOD préparée par le serveur dans le dossier Distant_Horizons_server_data, pour que toute la carte s'affiche dès la connexion. Le joueur peut télécharger à nouveau les données dans Paramètres → À propos → Données Distant Horizons → Forcer le téléchargement. Un indicateur de progression s'affiche maintenant pendant le lancement de Minecraft."
+    "en": "Distant Horizons fix: the launcher now installs the map data in the mod's encoded server folder (Sky+%26+Beyond), so the game finds it. The installation replaces every DistantHorizons.sqlite in the cache's child folders. A progress bar shows the download and installation in the launcher, during installation and in Settings.",
+    "fr": "Correctif Distant Horizons : le launcher installe maintenant les données de la carte dans le dossier encodé du mod (Sky+%26+Beyond), pour que le jeu les trouve. L'installation remplace tous les DistantHorizons.sqlite trouvés dans les dossiers enfants du cache. Une barre de progression affiche le téléchargement et l'installation dans le launcher, pendant l'installation et dans Paramètres."
   },
   "anticheat": {
     "rulesVersion": "2026.11",
