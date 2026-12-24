@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "latestVersion": "0.7.0",
-  "minimumVersion": "0.7.0",
+  "latestVersion": "0.7.1",
+  "minimumVersion": "0.7.1",
   "notes": {
-    "en": "Distant Horizons fix: the launcher now installs the map data in the mod's encoded server folder (Sky+%26+Beyond), so the game finds it. The installation replaces every DistantHorizons.sqlite in the cache's child folders. A progress bar shows the download and installation in the launcher, during installation and in Settings.",
-    "fr": "Correctif Distant Horizons : le launcher installe maintenant les données de la carte dans le dossier encodé du mod (Sky+%26+Beyond), pour que le jeu les trouve. L'installation remplace tous les DistantHorizons.sqlite trouvés dans les dossiers enfants du cache. Une barre de progression affiche le téléchargement et l'installation dans le launcher, pendant l'installation et dans Paramètres."
+    "en": "Extra JVM arguments now always include -Xss8M: it is the default, it is restored when missing from saved settings, and it is added at launch even if the field is empty.",
+    "fr": "Les arguments JVM supplémentaires incluent maintenant toujours -Xss8M : c'est la valeur par défaut, il est remis s'il manque dans les réglages enregistrés, et il est ajouté au lancement même si le champ est vide."
   },
   "anticheat": {
     "rulesVersion": "2026.11",

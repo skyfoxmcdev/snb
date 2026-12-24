@@ -1,41 +1,41 @@
 {
   "schemaVersion": 1,
-  "version": "0.7.0",
-  "minimumVersion": "0.7.0",
+  "version": "0.7.1",
+  "minimumVersion": "0.7.1",
   "mandatory": true,
-  "releasedAt": "2026-12-24T11:24:46.565Z",
+  "releasedAt": "2026-12-24T18:42:39.321Z",
   "notes": {
-    "en": "Distant Horizons fix: the launcher now installs the map data in the mod's encoded server folder (Sky+%26+Beyond), so the game finds it. The installation replaces every DistantHorizons.sqlite in the cache's child folders. A progress bar shows the download and installation in the launcher, during installation and in Settings.",
-    "fr": "Correctif Distant Horizons : le launcher installe maintenant les données de la carte dans le dossier encodé du mod (Sky+%26+Beyond), pour que le jeu les trouve. L'installation remplace tous les DistantHorizons.sqlite trouvés dans les dossiers enfants du cache. Une barre de progression affiche le téléchargement et l'installation dans le launcher, pendant l'installation et dans Paramètres."
+    "en": "Extra JVM arguments now always include -Xss8M: it is the default, it is restored when missing from saved settings, and it is added at launch even if the field is empty.",
+    "fr": "Les arguments JVM supplementaires incluent maintenant toujours -Xss8M : c'est la valeur par defaut, il est remis s'il manque dans les reglages enregistres, et il est ajoute au lancement meme si le champ est vide."
   },
   "platforms": {
     "windows-x86_64": {
-      "url": "https://github.com/skyfoxmcdev/snb/releases/download/v0.7.0/Sky-and-Beyond_0.7.0_x64-setup.exe",
-      "sha256": "19183660f8f1349e7cbc912520b197bd324dcde5fe579ff3ee127e305aa360c3",
-      "size": 23505734,
+      "url": "https://github.com/skyfoxmcdev/snb/releases/download/v0.7.1/Sky-and-Beyond_0.7.1_x64-setup.exe",
+      "sha256": "de1c0f12d7d1b267dc0ffc86f33f890faa72b71cd8cbfb9a753f584edb26a9ed",
+      "size": 23496374,
       "signature": null,
-      "fileName": "Sky-and-Beyond_0.7.0_x64-setup.exe"
+      "fileName": "Sky-and-Beyond_0.7.1_x64-setup.exe"
     },
     "macos-aarch64": {
-      "url": "https://github.com/skyfoxmcdev/snb/releases/download/v0.7.0/Sky-and-Beyond_0.7.0_universal.dmg",
-      "sha256": "8ae1a05ccb1dde0fbd33f5e2d844adb34c2e678eea44dd8fd7f055043f97256b",
-      "size": 52504067,
+      "url": "https://github.com/skyfoxmcdev/snb/releases/download/v0.7.1/Sky-and-Beyond_0.7.1_universal.dmg",
+      "sha256": "1d991a05abc6d9c192ce7a6178021b2ffa21695af9ef73db637b3d4ce2203288",
+      "size": 52466351,
       "signature": null,
-      "fileName": "Sky-and-Beyond_0.7.0_universal.dmg"
+      "fileName": "Sky-and-Beyond_0.7.1_universal.dmg"
     },
     "macos-x86_64": {
-      "url": "https://github.com/skyfoxmcdev/snb/releases/download/v0.7.0/Sky-and-Beyond_0.7.0_universal.dmg",
-      "sha256": "8ae1a05ccb1dde0fbd33f5e2d844adb34c2e678eea44dd8fd7f055043f97256b",
-      "size": 52504067,
+      "url": "https://github.com/skyfoxmcdev/snb/releases/download/v0.7.1/Sky-and-Beyond_0.7.1_universal.dmg",
+      "sha256": "1d991a05abc6d9c192ce7a6178021b2ffa21695af9ef73db637b3d4ce2203288",
+      "size": 52466351,
       "signature": null,
-      "fileName": "Sky-and-Beyond_0.7.0_universal.dmg"
+      "fileName": "Sky-and-Beyond_0.7.1_universal.dmg"
     },
     "linux-x86_64": {
-      "url": "https://github.com/skyfoxmcdev/snb/releases/download/v0.7.0/Sky-and-Beyond_0.7.0_amd64.AppImage",
-      "sha256": "18aee97475a3b37c8d8fcafddccfd0108644ef0618f586298be02c095c9e8c02",
-      "size": 103557624,
+      "url": "https://github.com/skyfoxmcdev/snb/releases/download/v0.7.1/Sky-and-Beyond_0.7.1_amd64.AppImage",
+      "sha256": "d39a88575b8052399a71bda8710ed34ebd6cc7fc5dc0c01c1432365afd1cb3ba",
+      "size": 103541240,
       "signature": null,
-      "fileName": "Sky-and-Beyond_0.7.0_amd64.AppImage"
+      "fileName": "Sky-and-Beyond_0.7.1_amd64.AppImage"
     }
   }
 }
