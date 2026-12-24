@@ -648,8 +648,13 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let loader = RemoteLoader::new(&http.base_url(), dir.path(), true, logger(dir.path())).unwrap();
         assert!(load_retrying(&loader).online);
-        drop(http);
-        let snapshot = load_retrying(&loader);
+        // Keep the fixture server bound and point a second loader at a port
+        // that refuses connections. Dropping the server would free its port,
+        // and a parallel test could bind the same port and answer instead.
+        let offline_base = format!("http://127.0.0.1:{}/", crate::test_support::refusing_port());
+        let offline =
+            RemoteLoader::new(&offline_base, dir.path(), true, logger(dir.path())).unwrap();
+        let snapshot = load_retrying(&offline);
         assert!(!snapshot.online);
         assert!(snapshot.from_cache);
         assert_eq!(
@@ -742,8 +747,12 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let loader = RemoteLoader::new(&http.base_url(), dir.path(), true, logger(dir.path())).unwrap();
         load_retrying(&loader);
-        drop(http);
-        let refresh = loader.refresh_endpoint();
+        // Same cache directory, but a port that refuses connections while the
+        // fixture server keeps holding its own port (see the test above).
+        let offline_base = format!("http://127.0.0.1:{}/", crate::test_support::refusing_port());
+        let offline =
+            RemoteLoader::new(&offline_base, dir.path(), true, logger(dir.path())).unwrap();
+        let refresh = offline.refresh_endpoint();
         assert_eq!(
             refresh.endpoint.unwrap().address(),
             "skyandbeyond.playit.gg:25565"
