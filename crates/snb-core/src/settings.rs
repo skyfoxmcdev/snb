@@ -5,7 +5,25 @@ use serde::{Deserialize, Serialize};
 use crate::error::{AppError, AppResult};
 use crate::util::{default_game_dir, is_vanilla_minecraft_dir, username_is_valid};
 
-pub const SETTINGS_SCHEMA_VERSION: u32 = 3;
+pub const SETTINGS_SCHEMA_VERSION: u32 = 4;
+
+/// Default extra JVM arguments shipped with the launcher (8 MiB stack size).
+pub const DEFAULT_JVM_ARGS: &str = "-Xss8M";
+
+/// Adds `-Xss8M` to the extra JVM arguments when no stack size is set.
+pub fn ensure_required_jvm_args(jvm_args: &mut String) {
+    let has_stack_size = crate::util::split_args(jvm_args)
+        .iter()
+        .any(|arg| arg.starts_with("-Xss"));
+    if !has_stack_size {
+        let trimmed = jvm_args.trim();
+        *jvm_args = if trimmed.is_empty() {
+            DEFAULT_JVM_ARGS.to_string()
+        } else {
+            format!("{} {}", trimmed, DEFAULT_JVM_ARGS)
+        };
+    }
+}
 
 /// The launcher ships a 4 GiB minimum / 8 GiB maximum allocation. The same
 /// range is enforced on every load and save, so a value stored by an older
@@ -55,7 +73,7 @@ impl Default for Settings {
             width: 1280,
             height: 720,
             fullscreen: false,
-            jvm_args: String::new(),
+            jvm_args: DEFAULT_JVM_ARGS.to_string(),
             game_args: String::new(),
             auto_install_java: true,
             auto_backup: true,
@@ -71,6 +89,8 @@ impl Settings {
     /// Normalises values loaded from disk without discarding a player's explicit
     /// choice. Used before the settings are handed to the UI.
     pub fn normalize_loaded(&mut self, total_memory_mb: u64) {
+        // Every launcher must run with the required stack size argument.
+        ensure_required_jvm_args(&mut self.jvm_args);
         self.schema_version = SETTINGS_SCHEMA_VERSION;
         self.username = self.username.trim().to_string();
         self.game_dir = self.game_dir.trim().to_string();
@@ -262,6 +282,36 @@ mod tests {
         assert_eq!(settings.min_memory_mb, 4096);
         assert_eq!(settings.max_memory_mb, 8192);
         assert_eq!(settings.backup_retention, 5);
+        assert_eq!(settings.jvm_args, DEFAULT_JVM_ARGS);
+    }
+
+    #[test]
+    fn legacy_settings_get_the_default_jvm_args() {
+        let mut legacy = Settings {
+            schema_version: 3,
+            jvm_args: String::new(),
+            ..Settings::default()
+        };
+        legacy.normalize_loaded(16_384);
+        assert_eq!(legacy.jvm_args, DEFAULT_JVM_ARGS);
+
+        // Explicit custom arguments are kept and the required argument is added.
+        let mut custom = Settings {
+            schema_version: 3,
+            jvm_args: "-XX:+UseG1GC".to_string(),
+            ..Settings::default()
+        };
+        custom.normalize_loaded(16_384);
+        assert_eq!(custom.jvm_args, "-XX:+UseG1GC -Xss8M");
+
+        // A custom stack size is not duplicated.
+        let mut custom = Settings {
+            schema_version: 4,
+            jvm_args: "-Xss16M".to_string(),
+            ..Settings::default()
+        };
+        custom.normalize_loaded(16_384);
+        assert_eq!(custom.jvm_args, "-Xss16M");
     }
 
     #[test]

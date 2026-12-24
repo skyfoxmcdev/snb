@@ -229,6 +229,10 @@ pub fn build_launch_plan(
         true,
     )?);
     let mut custom_jvm = split_args(&settings.jvm_args);
+    // Always launch with the required stack size, even if the saved field is empty.
+    if !custom_jvm.iter().any(|arg| arg.starts_with("-Xss")) {
+        custom_jvm.push(crate::settings::DEFAULT_JVM_ARGS.to_string());
+    }
     jvm_arguments.append(&mut custom_jvm);
     let mut game_arguments = collect_arguments(&arguments.game, &features, &replacements, true)?;
     let mut custom_game = split_args(&settings.game_args);
