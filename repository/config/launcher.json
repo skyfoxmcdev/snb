@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "latestVersion": "0.5.0",
-  "minimumVersion": "0.5.0",
+  "latestVersion": "0.6.0",
+  "minimumVersion": "0.6.0",
   "notes": {
-    "en": "French and English interface: the launcher follows the system language by default, and players can change the language in Settings → Launcher. Interface text, errors, native dialogs and guard findings are translated.",
-    "fr": "Interface en français et en anglais : le launcher suit la langue du système par défaut et le joueur peut changer la langue dans Paramètres → Lanceur. Les textes, erreurs, fenêtres natives et messages du bouclier sont traduits."
+    "en": "Distant Horizons map data: the launcher now installs the server's pre-generated LOD database in the Distant_Horizons_server_data folder, so the whole map shows as soon as you join. Players can download the data again from Settings → About → Distant Horizons data → Force download. A progress indicator now shows while Minecraft starts.",
+    "fr": "Données de carte Distant Horizons : le launcher installe maintenant la base de données LOD préparée par le serveur dans le dossier Distant_Horizons_server_data, pour que toute la carte s'affiche dès la connexion. Le joueur peut télécharger à nouveau les données dans Paramètres → À propos → Données Distant Horizons → Forcer le téléchargement. Un indicateur de progression s'affiche maintenant pendant le lancement de Minecraft."
   },
   "anticheat": {
     "rulesVersion": "2026.11",
