@@ -123,8 +123,9 @@ const fr: Record<string, string> = {
   ledeFolders: "Accès direct aux dossiers de l'instance.",
   ledeAbout: "Versions installées et réparation.",
   dhTitle: "Données Distant Horizons",
-  dhHint: "Télécharge à nouveau la carte Distant Horizons du serveur et remplace le fichier local.",
+  dhHint: "Télécharge à nouveau la carte Distant Horizons du serveur et remplace tous les fichiers locaux trouvés.",
   dhButton: "Forcer le téléchargement", dhBusy: "Téléchargement…",
+  dhDownloading: "Téléchargement…", dhInstalling: "Installation…",
   dhDone: "Données Distant Horizons installées",
 };
 
@@ -251,8 +252,9 @@ const en: Record<string, string> = {
   ledeFolders: "Direct access to the instance folders.",
   ledeAbout: "Installed versions and repair.",
   dhTitle: "Distant Horizons data",
-  dhHint: "Download the server's Distant Horizons map again and replace the local file.",
+  dhHint: "Download the server's Distant Horizons map again and replace every local file found.",
   dhButton: "Force download", dhBusy: "Downloading…",
+  dhDownloading: "Downloading…", dhInstalling: "Installing…",
   dhDone: "Distant Horizons data installed",
 };
 

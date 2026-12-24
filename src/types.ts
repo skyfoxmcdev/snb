@@ -189,6 +189,13 @@ export interface InstallStep {
   warning?: string;
 }
 
+export interface DhProgress {
+  /** "download", "install" or "done". */
+  stage: string;
+  current: number;
+  total: number;
+}
+
 export interface InstallReport {
   mode: string;
   running: boolean;

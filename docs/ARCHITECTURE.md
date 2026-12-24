@@ -18,7 +18,7 @@
 | Minecraft/NeoForge libraries/assets | `<instance>/versions`, `libraries`, `assets` |
 | Launcher-managed marker/cache | `<instance>/.snb` |
 | Guard reports/history, install ledger, quarantine | `<instance>/.snb/guard`, `.snb/mod-ledger.json`, `.snb/quarantine` |
-| Distant Horizons multiplayer LOD cache | `<instance>/Distant_Horizons_server_data/<server>/<level folder>/DistantHorizons.sqlite` |
+| Distant Horizons multiplayer LOD cache | `<instance>/Distant_Horizons_server_data/<encoded server>/<level folder>/DistantHorizons.sqlite` (`Sky & Beyond` → `Sky+%26+Beyond`) |
 
 The vanilla `.minecraft` directory is explicitly rejected as an instance directory during settings validation.
 

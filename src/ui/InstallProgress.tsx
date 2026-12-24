@@ -9,6 +9,10 @@ interface InstallProgressProps {
 
 export function InstallProgress({ report, t, percent }: InstallProgressProps) {
   const current = report.steps.find((step) => step.id === report.currentStep);
+  // The Distant Horizons step reports its phase in `unit` (download or install).
+  const stage = current?.progress?.unit;
+  const statusLabel =
+    stage === "download" ? t("dhDownloading") : stage === "install" ? t("dhInstalling") : "";
   return (
     <section className="install-progress">
       <div className="install-head">
@@ -23,7 +27,7 @@ export function InstallProgress({ report, t, percent }: InstallProgressProps) {
       </div>
       {current && (
         <p className="install-step">
-          {t(`step_${current.id}`)} · {t(current.status)}
+          {t(`step_${current.id}`)} · {statusLabel || t(current.status)}
         </p>
       )}
       {report.error && (

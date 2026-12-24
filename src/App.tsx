@@ -10,6 +10,7 @@ import type {
   Backup,
   Bootstrap,
   ContentView,
+  DhProgress,
   GuardFinding,
   InstallReport,
   Lang,
@@ -54,6 +55,7 @@ export default function App() {
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [updating, setUpdating] = useState(false);
   const [updateProgress, setUpdateProgress] = useState<{ current: number; total: number } | null>(null);
+  const [dhProgress, setDhProgress] = useState<DhProgress | null>(null);
   const [updateError, setUpdateError] = useState<string | null>(null);
   const [updatedVersion, setUpdatedVersion] = useState<string | null>(null);
   const updateNoticeShown = useRef(false);
@@ -131,6 +133,12 @@ export default function App() {
     }).then((un) => unlisteners.push(un));
     void listen<{ current: number; total: number }>("update-progress", (event) => {
       if (!disposed) setUpdateProgress(event.payload);
+    }).then((un) => unlisteners.push(un));
+    void listen<DhProgress>("dh-progress", (event) => {
+      if (disposed) return;
+      const payload = event.payload;
+      if (payload.stage === "download" || payload.stage === "install") setDhProgress(payload);
+      else setDhProgress(null);
     }).then((un) => unlisteners.push(un));
     void listen<GuardFinding[]>("anticheat-alert", (event) => {
       if (!disposed) setGuardAlert(event.payload);
@@ -416,6 +424,12 @@ export default function App() {
     return Math.min(100, Math.round((progress.current / progress.total) * 100));
   })();
 
+  const dhPercent = dhProgress
+    ? dhProgress.total > 0
+      ? Math.min(100, Math.round((dhProgress.current / dhProgress.total) * 100))
+      : 0
+    : null;
+
   const playerCount = boot.serverStatus.playersOnline;
   const playerMax = boot.serverStatus.playersMax;
   const playLabel = boot.gameRunning
@@ -628,6 +642,21 @@ export default function App() {
               <div className="stage-launching" role="status" aria-live="polite">
                 <span className="launch-spinner" aria-hidden="true" />
                 <span>{t("launchingGame")}</span>
+              </div>
+            )}
+
+            {!installing && dhProgress && dhPercent !== null && (
+              <div className="stage-progress" role="status" aria-live="polite">
+                <section className="install-progress">
+                  <div className="install-head">
+                    <span>{dhProgress.stage === "download" ? t("dhDownloading") : t("dhInstalling")}</span>
+                    <span className="install-percent">{dhPercent}%</span>
+                  </div>
+                  <div className="install-track">
+                    <i style={{ width: `${Math.max(2, dhPercent)}%` }} />
+                  </div>
+                  <p className="install-step">{t("dhTitle")}</p>
+                </section>
               </div>
             )}
 

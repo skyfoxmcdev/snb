@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import type { DhProgress } from "./types";
 import { BrandMark } from "./ui/Logo";
 import { brandingDefaults } from "./branding";
 import { IconClose } from "./ui/Icons";
@@ -107,6 +108,7 @@ export default function SettingsApp() {
   const [repair, setRepair] = useState<InstallReport | null>(null);
   const [dhBusy, setDhBusy] = useState(false);
   const [dhStatus, setDhStatus] = useState("");
+  const [dhProgress, setDhProgress] = useState<DhProgress | null>(null);
   const [section, setSection] = useState<Section>("profile");
   const unsaved = useRef(false);
 
@@ -136,6 +138,11 @@ export default function SettingsApp() {
   useEffect(() => {
     void load();
     const unInstall = listen<InstallReport>("install-progress", (event) => setRepair(event.payload));
+    const unDhProgress = listen<DhProgress>("dh-progress", (event) => {
+      const payload = event.payload;
+      if (payload.stage === "download" || payload.stage === "install") setDhProgress(payload);
+      else setDhProgress(null);
+    });
     // This window stays mounted while hidden; reload whenever it is reopened.
     const unRefresh = listen("settings-refresh", () => {
       void load();
@@ -150,6 +157,7 @@ export default function SettingsApp() {
       });
     return () => {
       void unInstall.then((fn) => fn());
+      void unDhProgress.then((fn) => fn());
       void unRefresh.then((fn) => fn());
       unFocus?.();
     };
@@ -207,13 +215,16 @@ export default function SettingsApp() {
   const forceDistantHorizons = async () => {
     setError("");
     setDhStatus(t("dhBusy"));
+    setDhProgress(null);
     setDhBusy(true);
     try {
       const result = await invoke<{ status: string; folder: string; files: number; bytes: number }>(
         "force_sync_distant_horizons",
       );
+      setDhProgress(null);
       setDhStatus(`${t("dhDone")} (${result.folder})`);
     } catch (cause) {
+      setDhProgress(null);
       setDhStatus(errorMessage(t, cause));
     } finally {
       setDhBusy(false);
@@ -250,6 +261,10 @@ export default function SettingsApp() {
 
   const currentStep = repair?.steps.find((step) => step.id === repair.currentStep);
   const javaMajor = boot?.runtime.javaMajor ?? 21;
+  const dhPercent =
+    dhProgress && dhProgress.total > 0
+      ? Math.min(100, Math.round((dhProgress.current / dhProgress.total) * 100))
+      : 0;
 
   return (
     <main className="settings-root">
@@ -566,6 +581,17 @@ export default function SettingsApp() {
                   <strong>{t("dhTitle")}</strong>
                   <span>{t("dhHint")}</span>
                   {dhStatus && <span>{dhStatus}</span>}
+                  {dhBusy && dhProgress && (
+                    <div className="dh-progress" role="status" aria-live="polite">
+                      <div className="install-head">
+                        <span>{dhProgress.stage === "download" ? t("dhDownloading") : t("dhInstalling")}</span>
+                        <span className="install-percent">{dhPercent}%</span>
+                      </div>
+                      <div className="install-track">
+                        <i style={{ width: `${Math.max(2, dhPercent)}%` }} />
+                      </div>
+                    </div>
+                  )}
                 </div>
                 <div className="settings-control">
                   <button

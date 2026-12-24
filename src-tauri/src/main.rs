@@ -18,7 +18,7 @@ use snb_core::catalog::{self, CatalogHit, CatalogVersion};
 use snb_core::config::{AutomodpackOverride, RuntimeConfig};
 use snb_core::http::Downloader;
 use snb_core::diagnostics::create_diagnostics_archive;
-use snb_core::distant_horizons::{self, DistantHorizonsSync};
+use snb_core::distant_horizons::{self, DistantHorizonsSync, SyncProgress};
 use snb_core::error::{AppError, UserError};
 use snb_core::instance::GamePaths;
 use snb_core::installer::{install, InstallMode, InstallReport};
@@ -925,9 +925,13 @@ async fn anticheat_export(
 
 /// Download the server's published Distant Horizons LOD data into the
 /// multiplayer cache. Runs silently in the background at startup and returns
-/// "unconfigured" when the owner has not published an archive yet.
+/// "unconfigured" when the owner has not published an archive yet. Progress is
+/// emitted as `dh-progress` events for the main window.
 #[tauri::command]
-async fn sync_distant_horizons(state: State<'_, AppState>) -> Result<DistantHorizonsSync, UserError> {
+async fn sync_distant_horizons(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<DistantHorizonsSync, UserError> {
     if state.game_running.load(Ordering::Relaxed) {
         return Err(UserError::new("game_running"));
     }
@@ -938,6 +942,7 @@ async fn sync_distant_horizons(state: State<'_, AppState>) -> Result<DistantHori
             folder: String::new(),
             files: 0,
             bytes: 0,
+            replaced: 0,
         });
     }
     let Some(config) = state
@@ -963,6 +968,7 @@ async fn sync_distant_horizons(state: State<'_, AppState>) -> Result<DistantHori
     let logger = state.logger.clone();
     let syncing = state.dh_syncing.clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
+        let emit = app.clone();
         let outcome = Downloader::new()
             .and_then(|downloader| {
                 let cancel = AtomicBool::new(false);
@@ -973,10 +979,13 @@ async fn sync_distant_horizons(state: State<'_, AppState>) -> Result<DistantHori
                     &paths,
                     &cancel,
                     &logger,
-                    &mut |_, _| {},
+                    &mut |event: SyncProgress| {
+                        let _ = emit.emit("dh-progress", event);
+                    },
                 )
             })
             .map_err(user);
+        let _ = app.emit("dh-progress", dh_progress_done());
         syncing.store(false, Ordering::SeqCst);
         outcome
     })
@@ -990,10 +999,17 @@ async fn sync_distant_horizons(state: State<'_, AppState>) -> Result<DistantHori
     }
 }
 
+/// Final `dh-progress` event that clears the progress bar in the UI.
+fn dh_progress_done() -> serde_json::Value {
+    serde_json::json!({ "stage": "done", "current": 0, "total": 0 })
+}
+
 /// Force a fresh download of the server's Distant Horizons LOD data, even when
 /// the local marker says it is already current. Used by the Settings button.
+/// Progress is emitted as `dh-progress` events for the Settings window.
 #[tauri::command]
 async fn force_sync_distant_horizons(
+    app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<DistantHorizonsSync, UserError> {
     if state.game_running.load(Ordering::Relaxed) {
@@ -1021,6 +1037,7 @@ async fn force_sync_distant_horizons(
         .ok()
         .and_then(|remote| remote.server.distant_horizons.clone());
     let result = tauri::async_runtime::spawn_blocking(move || {
+        let emit = app.clone();
         let configured = configured.or_else(|| {
             let snapshot = loader.load();
             let value = snapshot.server.distant_horizons.clone();
@@ -1040,10 +1057,13 @@ async fn force_sync_distant_horizons(
                     &paths,
                     &cancel,
                     &logger,
-                    &mut |_, _| {},
+                    &mut |event: SyncProgress| {
+                        let _ = emit.emit("dh-progress", event);
+                    },
                 )
             }),
         };
+        let _ = app.emit("dh-progress", dh_progress_done());
         syncing.store(false, Ordering::SeqCst);
         outcome.map_err(user)
     })

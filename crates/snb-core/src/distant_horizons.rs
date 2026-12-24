@@ -6,10 +6,12 @@
 //! mod reads:
 //!
 //! ```text
-//! <instance>/Distant_Horizons_server_data/<server folder>/<level folder>/
+//! <instance>/Distant_Horizons_server_data/<encoded server folder>/<level folder>/
 //! ```
 //!
-//! The archive root holds the mod's level folder (for example
+//! The mod names the server folder by URL-encoding the server name, so the
+//! configured folder `Sky & Beyond` is stored under `Sky+%26+Beyond`. The
+//! archive root holds the mod's level folder (for example
 //! `lq8scdii8ckmq@minecraft@@overworld/DistantHorizons.sqlite`), so extracting
 //! it under the server folder produces the exact path the mod expects.
 //! Seeding that folder means a player sees the whole pre-generated map as soon
@@ -17,11 +19,14 @@
 //! The archive is extracted into a staging directory and its files are only
 //! copied in after a complete, path-safe extraction, so an interrupted download
 //! never leaves a half-written LOD database behind. An existing
-//! `DistantHorizons.sqlite` is replaced in place; unrelated files and other
-//! dimensions in the server folder are preserved.
+//! `DistantHorizons.sqlite` is replaced in place; every other
+//! `DistantHorizons.sqlite` found in a child folder of the cache root (for
+//! example under another server folder name the mod or an older launcher
+//! created) is replaced too, and its stale `-wal`/`-shm` sidecars are removed.
+//! Unrelated files are preserved.
 
 use std::fs::{self, File};
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -40,9 +45,12 @@ use crate::util::{now_ms, read_json, write_json_atomic};
 /// Folder the Distant Horizons mod uses for per-server LOD caches.
 pub const DATA_FOLDER: &str = "Distant_Horizons_server_data";
 const STATE_FOLDER: &str = "distant-horizons";
+const DATABASE_NAME: &str = "DistantHorizons.sqlite";
 const MAX_ENTRIES: usize = 50_000;
 /// Decompressed ceiling for a LOD archive (zip-bomb guard).
 const MAX_EXTRACTED_BYTES: u64 = 32 * 1024 * 1024 * 1024;
+/// Chunk size for extraction and copy progress reporting.
+const COPY_CHUNK: usize = 1024 * 1024;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -53,6 +61,8 @@ pub struct DistantHorizonsSync {
     pub folder: String,
     pub files: u64,
     pub bytes: u64,
+    /// Existing databases replaced in other child folders of the cache root.
+    pub replaced: u64,
 }
 
 impl DistantHorizonsSync {
@@ -63,6 +73,7 @@ impl DistantHorizonsSync {
             folder: String::new(),
             files: 0,
             bytes: 0,
+            replaced: 0,
         }
     }
 
@@ -73,8 +84,19 @@ impl DistantHorizonsSync {
             folder,
             files: 0,
             bytes: 0,
+            replaced: 0,
         }
     }
+}
+
+/// Progress reported while the LOD archive is downloaded and installed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SyncProgress {
+    /// "download" or "install".
+    pub stage: &'static str,
+    pub current: u64,
+    pub total: u64,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
@@ -96,13 +118,46 @@ fn marker_path(paths: &GamePaths) -> PathBuf {
     state_dir(paths).join("installed.json")
 }
 
-/// `<instance>/Distant_Horizons_server_data/<folder>`.
+/// Encode a server folder name the same way the Distant Horizons mod does
+/// (`URLEncoder.encode(name, UTF_8)`): spaces become `+`, `A-Z a-z 0-9 . - * _`
+/// are kept and every other UTF-8 byte becomes `%XX`.
+pub fn encode_folder_name(name: &str) -> String {
+    let mut encoded = String::with_capacity(name.len());
+    for byte in name.bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'.' | b'-' | b'*' | b'_' => {
+                encoded.push(byte as char);
+            }
+            b' ' => encoded.push('+'),
+            other => encoded.push_str(&format!("%{other:02X}")),
+        }
+    }
+    encoded
+}
+
+/// `<instance>/Distant_Horizons_server_data/<encoded folder>`. The configured
+/// folder is the server name (`Sky & Beyond`); the mod stores its cache under
+/// the URL-encoded form (`Sky+%26+Beyond`).
 pub fn target_dir(paths: &GamePaths, folder: &str) -> AppResult<PathBuf> {
     let folder = crate::util::sanitize_file_name(folder)?;
     if folder.starts_with('.') {
         return Err(AppError::new("invalid_file_name"));
     }
-    Ok(paths.distant_horizons.join(folder))
+    let encoded = encode_folder_name(&folder);
+    if encoded.is_empty()
+        || encoded.starts_with('.')
+        || encoded.contains(['/', '\\'])
+        || encoded.contains(':')
+    {
+        return Err(AppError::new("invalid_file_name"));
+    }
+    Ok(paths.distant_horizons.join(encoded))
+}
+
+fn is_database_name(path: &Path) -> bool {
+    path.file_name()
+        .map(|name| name.to_string_lossy().eq_ignore_ascii_case(DATABASE_NAME))
+        .unwrap_or(false)
 }
 
 fn has_files(directory: &Path) -> bool {
@@ -175,17 +230,83 @@ fn entry_relative<R: io::Read>(entry: &zip::read::ZipFile<'_, R>) -> AppResult<P
     Ok(relative)
 }
 
-/// Extract the archive into `staging`, refusing traversal, absolute paths and
-/// archives that expand beyond the configured ceiling.
-fn extract(archive: &Path, staging: &Path) -> AppResult<(u64, u64)> {
+/// macOS resource forks are not LOD data and must not be copied.
+fn is_macos_metadata(relative: &Path) -> bool {
+    relative
+        .components()
+        .next()
+        .and_then(|component| component.as_os_str().to_str())
+        .map(|first| first == "__MACOSX")
+        .unwrap_or(false)
+}
+
+/// List the files an archive will extract, with their uncompressed size.
+fn archive_entries(archive: &Path) -> AppResult<Vec<(PathBuf, u64)>> {
     let file = File::open(archive)?;
-    let mut zip = ZipArchive::new(file)
-        .map_err(|_| AppError::new("distant_horizons_archive_invalid"))?;
+    let mut zip =
+        ZipArchive::new(file).map_err(|_| AppError::new("distant_horizons_archive_invalid"))?;
     if zip.len() == 0 || zip.len() > MAX_ENTRIES {
         return Err(AppError::new("distant_horizons_archive_invalid"));
     }
+    let mut entries = Vec::new();
+    let mut planned = 0u64;
+    for index in 0..zip.len() {
+        let entry = zip
+            .by_index(index)
+            .map_err(|_| AppError::new("distant_horizons_archive_invalid"))?;
+        let relative = entry_relative(&entry)?;
+        if entry.is_dir() || is_macos_metadata(&relative) {
+            continue;
+        }
+        planned = planned.saturating_add(entry.size());
+        if planned > MAX_EXTRACTED_BYTES {
+            return Err(AppError::with_detail(
+                "distant_horizons_archive_too_large",
+                format!("{planned} bytes"),
+            ));
+        }
+        entries.push((relative, entry.size()));
+    }
+    if entries.is_empty() {
+        return Err(AppError::new("distant_horizons_archive_invalid"));
+    }
+    Ok(entries)
+}
+
+/// Extract the archive into `staging`, refusing traversal, absolute paths and
+/// archives that expand beyond the configured ceiling. `progress` receives the
+/// number of bytes written so far and the extracted total.
+fn extract(
+    archive: &Path,
+    staging: &Path,
+    progress: &mut dyn FnMut(u64, u64),
+) -> AppResult<(u64, u64)> {
+    let file = File::open(archive)?;
+    let mut zip =
+        ZipArchive::new(file).map_err(|_| AppError::new("distant_horizons_archive_invalid"))?;
+    if zip.len() == 0 || zip.len() > MAX_ENTRIES {
+        return Err(AppError::new("distant_horizons_archive_invalid"));
+    }
+    let mut planned = 0u64;
+    for index in 0..zip.len() {
+        let entry = zip
+            .by_index(index)
+            .map_err(|_| AppError::new("distant_horizons_archive_invalid"))?;
+        let relative = entry_relative(&entry)?;
+        if entry.is_dir() || is_macos_metadata(&relative) {
+            continue;
+        }
+        planned = planned.saturating_add(entry.size());
+        if planned > MAX_EXTRACTED_BYTES {
+            return Err(AppError::with_detail(
+                "distant_horizons_archive_too_large",
+                format!("{planned} bytes"),
+            ));
+        }
+    }
     let mut files = 0u64;
     let mut total = 0u64;
+    let mut buffer = vec![0u8; COPY_CHUNK];
     for index in 0..zip.len() {
         let mut entry = zip
             .by_index(index)
@@ -196,28 +317,30 @@ fn extract(archive: &Path, staging: &Path) -> AppResult<(u64, u64)> {
             fs::create_dir_all(&destination)?;
             continue;
         }
-        // macOS resource forks are not LOD data and must not be copied.
-        if relative
-            .components()
-            .next()
-            .and_then(|component| component.as_os_str().to_str())
-            .map(|first| first == "__MACOSX")
-            .unwrap_or(false)
-        {
+        if is_macos_metadata(&relative) {
             continue;
-        }
-        total = total.saturating_add(entry.size());
-        if total > MAX_EXTRACTED_BYTES {
-            return Err(AppError::with_detail(
-                "distant_horizons_archive_too_large",
-                format!("{total} bytes"),
-            ));
         }
         if let Some(parent) = destination.parent() {
             fs::create_dir_all(parent)?;
         }
         let mut output = File::create(&destination)?;
-        let written = io::copy(&mut entry, &mut output)?;
+        let mut written = 0u64;
+        loop {
+            let read = entry.read(&mut buffer)?;
+            if read == 0 {
+                break;
+            }
+            output.write_all(&buffer[..read])?;
+            written += read as u64;
+            total = total.saturating_add(read as u64);
+            if total > MAX_EXTRACTED_BYTES {
+                return Err(AppError::with_detail(
+                    "distant_horizons_archive_too_large",
+                    format!("{total} bytes"),
+                ));
+            }
+            progress(total, planned.max(total));
+        }
         if written != entry.size() {
             return Err(AppError::new("distant_horizons_archive_invalid"));
         }
@@ -226,13 +349,42 @@ fn extract(archive: &Path, staging: &Path) -> AppResult<(u64, u64)> {
     if files == 0 {
         return Err(AppError::new("distant_horizons_archive_invalid"));
     }
+    progress(total, planned.max(total));
     Ok((files, total))
 }
 
+/// Copy one file in chunks so the caller can show real progress.
+fn copy_stream(
+    source: &Path,
+    destination: &Path,
+    on_bytes: &mut dyn FnMut(u64),
+) -> AppResult<u64> {
+    let mut input = File::open(source)?;
+    let mut output = File::create(destination)?;
+    let mut buffer = vec![0u8; COPY_CHUNK];
+    let mut total = 0u64;
+    loop {
+        let read = input.read(&mut buffer)?;
+        if read == 0 {
+            break;
+        }
+        output.write_all(&buffer[..read])?;
+        total += read as u64;
+        on_bytes(read as u64);
+    }
+    output.flush()?;
+    Ok(total)
+}
+
 /// Replace one file atomically, keeping the previous copy until the new one is
-/// in place. When a SQLite database is replaced, stale `-wal`/`-shm` sidecars
-/// from the old database are removed so they cannot corrupt the new one.
-fn install_file(source: &Path, destination: &Path) -> AppResult<()> {
+/// in place. `on_bytes` receives the number of bytes copied for each chunk.
+/// When a SQLite database is replaced, stale `-wal`/`-shm` sidecars from the
+/// old database are removed so they cannot corrupt the new one.
+fn install_file(
+    source: &Path,
+    destination: &Path,
+    on_bytes: &mut dyn FnMut(u64),
+) -> AppResult<()> {
     let parent = destination
         .parent()
         .ok_or_else(|| AppError::new("distant_horizons_target_invalid"))?;
@@ -244,7 +396,10 @@ fn install_file(source: &Path, destination: &Path) -> AppResult<()> {
         .to_string();
     let unique = format!("{}-{}", std::process::id(), now_ms());
     let temp = parent.join(format!(".{name}.snb-new-{unique}"));
-    fs::copy(source, &temp)?;
+    if let Err(error) = copy_stream(source, &temp, on_bytes) {
+        let _ = fs::remove_file(&temp);
+        return Err(error);
+    }
     let backup = parent.join(format!(".{name}.snb-old-{unique}"));
     let had_previous = destination.exists();
     if had_previous {
@@ -278,30 +433,99 @@ fn install_file(source: &Path, destination: &Path) -> AppResult<()> {
     }
 }
 
-/// Copy every extracted file into the target folder, replacing a file with the
-/// same relative path and leaving all other existing files untouched.
-fn install_tree(staging: &Path, destination: &Path) -> AppResult<()> {
-    let mut files = 0u64;
-    let mut pending = vec![staging.to_path_buf()];
+fn collect_files(root: &Path) -> AppResult<Vec<PathBuf>> {
+    let mut files = Vec::new();
+    let mut pending = vec![root.to_path_buf()];
     while let Some(directory) = pending.pop() {
         for entry in fs::read_dir(&directory)? {
             let entry = entry?;
             let path = entry.path();
-            if path.is_dir() {
+            let Ok(kind) = entry.file_type() else {
+                continue;
+            };
+            if kind.is_dir() {
                 pending.push(path);
-            } else if path.is_file() {
+            } else if kind.is_file() {
                 let relative = path
-                    .strip_prefix(staging)
-                    .map_err(|_| AppError::new("distant_horizons_archive_unsafe"))?;
-                install_file(&path, &destination.join(relative))?;
-                files += 1;
+                    .strip_prefix(root)
+                    .map_err(|_| AppError::new("distant_horizons_archive_unsafe"))?
+                    .to_path_buf();
+                files.push(relative);
             }
         }
     }
-    if files == 0 {
+    files.sort();
+    Ok(files)
+}
+
+/// Copy every extracted file into the target folder, replacing a file with the
+/// same relative path and leaving all other existing files untouched.
+fn install_tree(
+    staging: &Path,
+    destination: &Path,
+    on_bytes: &mut dyn FnMut(u64),
+) -> AppResult<u64> {
+    let files = collect_files(staging)?;
+    if files.is_empty() {
         return Err(AppError::new("distant_horizons_archive_invalid"));
     }
-    Ok(())
+    for relative in &files {
+        install_file(&staging.join(relative), &destination.join(relative), on_bytes)?;
+    }
+    Ok(files.len() as u64)
+}
+
+/// Every `DistantHorizons.sqlite` stored in a child folder of the cache root,
+/// whatever folder name the mod or an older launcher used (`Sky+%26+Beyond`,
+/// `Sky & Beyond`, ...). Files directly in the cache root are left alone.
+fn find_databases(root: &Path) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    let Ok(entries) = fs::read_dir(root) else {
+        return found;
+    };
+    for entry in entries.flatten() {
+        let Ok(kind) = entry.file_type() else {
+            continue;
+        };
+        if kind.is_dir() {
+            collect_databases(&entry.path(), &mut found);
+        }
+    }
+    found
+}
+
+fn collect_databases(directory: &Path, found: &mut Vec<PathBuf>) {
+    let Ok(entries) = fs::read_dir(directory) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let Ok(kind) = entry.file_type() else {
+            continue;
+        };
+        if kind.is_dir() {
+            collect_databases(&entry.path(), found);
+        } else if kind.is_file() && is_database_name(&entry.path()) {
+            found.push(entry.path());
+        }
+    }
+}
+
+/// Choose the extracted database that replaces an existing one. With a single
+/// database in the archive it is used everywhere; with several, prefer the one
+/// whose relative path (level folder included) matches the end of the existing
+/// path.
+fn pick_database<'a>(fresh: &'a [(PathBuf, u64)], existing: &Path) -> Option<(&'a Path, u64)> {
+    if fresh.is_empty() {
+        return None;
+    }
+    if let Some((relative, size)) = fresh
+        .iter()
+        .find(|(relative, _)| existing.ends_with(relative))
+    {
+        return Some((relative.as_path(), *size));
+    }
+    let (relative, size) = &fresh[0];
+    Some((relative.as_path(), *size))
 }
 
 fn part_count(config: &DistantHorizonsData) -> u32 {
@@ -320,16 +544,25 @@ fn download_archive(
     archive: &Path,
     run: &str,
     cancel: &AtomicBool,
-    progress: &mut dyn FnMut(u64, u64),
+    progress: &mut dyn FnMut(SyncProgress),
 ) -> AppResult<()> {
-    let expected = ExpectedFile::sha256(digest.to_string(), (config.size > 0).then_some(config.size));
+    let expected = ExpectedFile::sha256(
+        digest.to_string(),
+        (config.size > 0).then_some(config.size),
+    );
     let parts = part_count(config);
     if parts == 1 {
         downloader.download(
             &config.url,
             archive,
             &expected,
-            |current, total| progress(current, total),
+            |current, total| {
+                progress(SyncProgress {
+                    stage: "download",
+                    current,
+                    total,
+                })
+            },
             cancel,
         )?;
         return Ok(());
@@ -356,7 +589,11 @@ fn download_archive(
                 } else {
                     base.saturating_add(total.max(current))
                 };
-                progress(base.saturating_add(current), total);
+                progress(SyncProgress {
+                    stage: "download",
+                    current: base.saturating_add(current),
+                    total,
+                });
             },
             cancel,
         );
@@ -392,7 +629,11 @@ fn download_archive(
             "assembled Distant Horizons archive failed verification".to_string(),
         ));
     }
-    progress(written, total_hint.max(written));
+    progress(SyncProgress {
+        stage: "download",
+        current: written,
+        total: total_hint.max(written),
+    });
     Ok(())
 }
 
@@ -446,6 +687,12 @@ fn cleanup_stale(state: &Path) {
 /// When `force` is true the local marker is ignored: the archive is downloaded
 /// again and its files replace the existing ones in place. This backs the
 /// Settings button that repairs the Distant Horizons cache on demand.
+///
+/// The extracted database is installed into
+/// `Distant_Horizons_server_data/<encoded folder>/` and every other
+/// `DistantHorizons.sqlite` found in a child folder of the cache root is
+/// replaced with it as well.
+#[allow(clippy::too_many_arguments)]
 pub fn sync(
     downloader: &Downloader,
     config: &DistantHorizonsData,
@@ -453,7 +700,7 @@ pub fn sync(
     paths: &GamePaths,
     cancel: &AtomicBool,
     logger: &Arc<Logger>,
-    progress: &mut dyn FnMut(u64, u64),
+    progress: &mut dyn FnMut(SyncProgress),
 ) -> AppResult<DistantHorizonsSync> {
     let destination = target_dir(paths, &config.folder)?;
     let digest = resolve_digest(downloader, config)?;
@@ -464,6 +711,7 @@ pub fn sync(
             folder: config.folder.clone(),
             files: 0,
             bytes: 0,
+            replaced: 0,
         });
     }
     if cancel.load(Ordering::Relaxed) {
@@ -489,9 +737,55 @@ pub fn sync(
 
     let staging = state.join(format!("staging-{run}"));
     fs::create_dir_all(&staging)?;
-    let extracted = extract(&archive, &staging);
+
+    // Plan the whole installation phase before touching the cache: extraction,
+    // copy into the encoded server folder, then replacement of every other
+    // database in the child folders. The total lets progress stay monotonic.
+    let archive_files = match archive_entries(&archive) {
+        Ok(entries) => entries,
+        Err(error) => {
+            let _ = fs::remove_file(&archive);
+            remove_dir(&staging);
+            return Err(error);
+        }
+    };
+    let extract_total = archive_files
+        .iter()
+        .fold(0u64, |sum, (_, size)| sum.saturating_add(*size));
+    let fresh_databases: Vec<(PathBuf, u64)> = archive_files
+        .iter()
+        .filter(|(relative, _)| is_database_name(relative))
+        .cloned()
+        .collect();
+    let written_targets: Vec<PathBuf> = archive_files
+        .iter()
+        .map(|(relative, _)| destination.join(relative))
+        .collect();
+    let mut replace_plan: Vec<(PathBuf, PathBuf, u64)> = Vec::new();
+    for existing in find_databases(&paths.distant_horizons) {
+        if written_targets.iter().any(|target| target == &existing) {
+            continue;
+        }
+        if let Some((relative, size)) = pick_database(&fresh_databases, &existing) {
+            replace_plan.push((relative.to_path_buf(), existing, size));
+        }
+    }
+    let replace_total = replace_plan
+        .iter()
+        .fold(0u64, |sum, (_, _, size)| sum.saturating_add(*size));
+    let install_total = extract_total
+        .saturating_add(extract_total)
+        .saturating_add(replace_total);
+
+    let extract_result = extract(&archive, &staging, &mut |current, _planned| {
+        progress(SyncProgress {
+            stage: "install",
+            current: current.min(install_total),
+            total: install_total,
+        });
+    });
     let _ = fs::remove_file(&archive);
-    let (files, bytes) = match extracted {
+    let (files, bytes) = match extract_result {
         Ok(value) => value,
         Err(error) => {
             remove_dir(&staging);
@@ -502,9 +796,59 @@ pub fn sync(
         remove_dir(&staging);
         return Err(AppError::new("cancelled"));
     }
-    let installed = install_tree(&staging, &destination);
+
+    let mut install_done = bytes;
+    let mut copied = 0u64;
+    let installed_files = install_tree(&staging, &destination, &mut |delta| {
+        copied = copied.saturating_add(delta);
+        progress(SyncProgress {
+            stage: "install",
+            current: install_done.saturating_add(copied).min(install_total),
+            total: install_total,
+        });
+    });
+    let installed_files = match installed_files {
+        Ok(count) => count,
+        Err(error) => {
+            remove_dir(&staging);
+            return Err(error);
+        }
+    };
+    install_done = install_done.saturating_add(copied);
+
+    // Replace every DistantHorizons.sqlite found in the other child folders
+    // (mod-created server folder, older launcher path, other dimensions).
+    let mut replaced = 0u64;
+    for (source_relative, target, _size) in &replace_plan {
+        if cancel.load(Ordering::Relaxed) {
+            remove_dir(&staging);
+            return Err(AppError::new("cancelled"));
+        }
+        let source = staging.join(source_relative);
+        let mut replaced_bytes = 0u64;
+        let result = install_file(&source, target, &mut |delta| {
+            replaced_bytes = replaced_bytes.saturating_add(delta);
+            progress(SyncProgress {
+                stage: "install",
+                current: install_done
+                    .saturating_add(replaced_bytes)
+                    .min(install_total),
+                total: install_total,
+            });
+        });
+        if let Err(error) = result {
+            remove_dir(&staging);
+            return Err(error);
+        }
+        install_done = install_done.saturating_add(replaced_bytes);
+        replaced += 1;
+    }
     remove_dir(&staging);
-    installed?;
+    progress(SyncProgress {
+        stage: "install",
+        current: install_total,
+        total: install_total,
+    });
     write_json_atomic(
         &marker_path(paths),
         &Marker {
@@ -519,16 +863,24 @@ pub fn sync(
     logger.info(
         "distant-horizons",
         format!(
-            "Server LOD data {} installed into {} ({} file(s), {} bytes)",
-            config.version, config.folder, files, bytes
+            "Server LOD data {} installed into {} ({} file(s), {} bytes, {} other database(s) replaced)",
+            config.version,
+            destination
+                .file_name()
+                .map(|name| name.to_string_lossy().to_string())
+                .unwrap_or_else(|| config.folder.clone()),
+            installed_files,
+            bytes,
+            replaced
         ),
     );
     Ok(DistantHorizonsSync {
         status: "downloaded".to_string(),
         version: config.version.clone(),
         folder: config.folder.clone(),
-        files,
+        files: installed_files,
         bytes,
+        replaced,
     })
 }
 
@@ -580,6 +932,20 @@ mod tests {
     }
 
     #[test]
+    fn encodes_the_server_folder_like_the_mod() {
+        assert_eq!(encode_folder_name("Sky & Beyond"), "Sky+%26+Beyond");
+        assert_eq!(encode_folder_name("a-b_c.d*e"), "a-b_c.d*e");
+        assert_eq!(encode_folder_name("Été & Co"), "%C3%89t%C3%A9+%26+Co");
+        let dir = tempfile::tempdir().unwrap();
+        let paths = paths(dir.path());
+        let target = target_dir(&paths, "Sky & Beyond").unwrap();
+        assert_eq!(
+            target.file_name().unwrap().to_string_lossy(),
+            "Sky+%26+Beyond"
+        );
+    }
+
+    #[test]
     fn downloads_extracts_and_marks_the_data() {
         use crate::http::Downloader;
         use crate::test_support::TestServer;
@@ -603,12 +969,14 @@ mod tests {
             &paths,
             &cancel,
             &logger(dir.path()),
-            &mut |_, _| {},
+            &mut |_| {},
         )
         .unwrap();
         assert_eq!(status.status, "downloaded");
         assert_eq!(status.files, 2);
+        assert_eq!(status.replaced, 0);
         let target = target_dir(&paths, "Sky & Beyond").unwrap();
+        assert!(target.ends_with("Sky+%26+Beyond"));
         assert_eq!(
             fs::read(target.join("overworld/DistantHorizons.sqlite")).unwrap(),
             b"lod-data"
@@ -624,10 +992,59 @@ mod tests {
             &paths,
             &cancel,
             &logger(dir.path()),
-            &mut |_, _| {},
+            &mut |_| {},
         )
         .unwrap();
         assert_eq!(again.status, "current");
+    }
+
+    #[test]
+    fn reports_download_and_install_progress() {
+        use crate::http::Downloader;
+        use crate::test_support::TestServer;
+
+        let server = TestServer::new();
+        let body = archive(&[("overworld/DistantHorizons.sqlite", b"lod-data")]);
+        server.set("/dh.zip", body.clone());
+        let data = config(&server.url("/dh.zip"), &sha256(&body), body.len() as u64);
+        let dir = tempfile::tempdir().unwrap();
+        let paths = paths(dir.path());
+        let downloader = Downloader::new().unwrap();
+        let cancel = AtomicBool::new(false);
+        let mut events: Vec<SyncProgress> = Vec::new();
+        sync(
+            &downloader,
+            &data,
+            false,
+            &paths,
+            &cancel,
+            &logger(dir.path()),
+            &mut |event| events.push(event),
+        )
+        .unwrap();
+        assert!(events.iter().any(|event| event.stage == "download"));
+        assert!(events.iter().any(|event| event.stage == "install"));
+        let download = events
+            .iter()
+            .rev()
+            .find(|event| event.stage == "download")
+            .unwrap();
+        assert!(download.total > 0);
+        assert_eq!(download.current, download.total);
+        let install = events
+            .iter()
+            .rev()
+            .find(|event| event.stage == "install")
+            .unwrap();
+        assert!(install.total > 0);
+        assert_eq!(install.current, install.total);
+        assert!(
+            events
+                .windows(2)
+                .filter(|pair| pair[0].stage == "install" && pair[1].stage == "install")
+                .all(|pair| pair[1].current >= pair[0].current),
+            "install progress must never go backwards"
+        );
     }
 
     #[test]
@@ -641,7 +1058,7 @@ mod tests {
         let staging = state_dir(&paths).join("staging-test");
         fs::create_dir_all(staging.join(level)).unwrap();
         fs::write(staging.join(level).join("DistantHorizons.sqlite"), b"new").unwrap();
-        install_tree(&staging, &target).unwrap();
+        install_tree(&staging, &target, &mut |_| {}).unwrap();
         assert_eq!(
             fs::read(target.join(level).join("DistantHorizons.sqlite")).unwrap(),
             b"new"
@@ -678,10 +1095,13 @@ mod tests {
             &paths,
             &cancel,
             &logger(dir.path()),
-            &mut |_, _| {},
+            &mut |_| {},
         )
         .unwrap();
         assert_eq!(status.status, "downloaded");
+        // The nether database is a child folder of the cache root, so it is
+        // replaced as well.
+        assert_eq!(status.replaced, 1);
         assert_eq!(
             fs::read(target.join(level).join("DistantHorizons.sqlite")).unwrap(),
             b"fresh-lod"
@@ -690,8 +1110,85 @@ mod tests {
         assert!(!target.join(level).join("DistantHorizons.sqlite-shm").exists());
         assert_eq!(
             fs::read(target.join("DIM-1/DistantHorizons.sqlite")).unwrap(),
-            b"nether"
+            b"fresh-lod"
         );
+    }
+
+    #[test]
+    fn replaces_every_database_in_child_folders() {
+        use crate::http::Downloader;
+        use crate::test_support::TestServer;
+
+        let server = TestServer::new();
+        let level = "lq8scdii8ckmq@minecraft@@overworld";
+        let entry = format!("{level}/DistantHorizons.sqlite");
+        let body = archive(&[(&entry, b"fresh-lod")]);
+        server.set("/dh.zip", body.clone());
+        let data = config(&server.url("/dh.zip"), &sha256(&body), body.len() as u64);
+        let dir = tempfile::tempdir().unwrap();
+        let paths = paths(dir.path());
+        let root = &paths.distant_horizons;
+
+        // Folder the mod actually uses.
+        let mod_folder = root.join("Sky+%26+Beyond").join(level);
+        fs::create_dir_all(&mod_folder).unwrap();
+        fs::write(mod_folder.join("DistantHorizons.sqlite"), b"mod-old").unwrap();
+        fs::write(mod_folder.join("DistantHorizons.sqlite-shm"), b"mod-shm").unwrap();
+        fs::write(mod_folder.join("other.txt"), b"keep").unwrap();
+        // Folder written by launcher 0.6.0.
+        let old_folder = root.join("Sky & Beyond").join(level);
+        fs::create_dir_all(&old_folder).unwrap();
+        fs::write(old_folder.join("DistantHorizons.sqlite"), b"launcher-old").unwrap();
+        fs::write(old_folder.join("DistantHorizons.sqlite-wal"), b"launcher-wal").unwrap();
+        // Another server folder and another dimension.
+        let other = root.join("Other Server");
+        fs::create_dir_all(other.join(level)).unwrap();
+        fs::write(other.join(level).join("DistantHorizons.sqlite"), b"other-old").unwrap();
+        fs::create_dir_all(other.join("DIM-1")).unwrap();
+        fs::write(other.join("DIM-1").join("distanthorizons.sqlite"), b"nether-old").unwrap();
+        // Files outside the child folders must stay untouched.
+        fs::create_dir_all(root).unwrap();
+        fs::write(root.join("DistantHorizons.sqlite"), b"root-keep").unwrap();
+
+        let downloader = Downloader::new().unwrap();
+        let cancel = AtomicBool::new(false);
+        let status = sync(
+            &downloader,
+            &data,
+            false,
+            &paths,
+            &cancel,
+            &logger(dir.path()),
+            &mut |_| {},
+        )
+        .unwrap();
+        assert_eq!(status.status, "downloaded");
+        assert_eq!(
+            fs::read(mod_folder.join("DistantHorizons.sqlite")).unwrap(),
+            b"fresh-lod"
+        );
+        assert!(!mod_folder.join("DistantHorizons.sqlite-shm").exists());
+        assert_eq!(fs::read(mod_folder.join("other.txt")).unwrap(), b"keep");
+        assert_eq!(
+            fs::read(old_folder.join("DistantHorizons.sqlite")).unwrap(),
+            b"fresh-lod"
+        );
+        assert!(!old_folder.join("DistantHorizons.sqlite-wal").exists());
+        assert_eq!(
+            fs::read(other.join(level).join("DistantHorizons.sqlite")).unwrap(),
+            b"fresh-lod"
+        );
+        assert_eq!(
+            fs::read(other.join("DIM-1").join("distanthorizons.sqlite")).unwrap(),
+            b"fresh-lod"
+        );
+        assert_eq!(
+            fs::read(root.join("DistantHorizons.sqlite")).unwrap(),
+            b"root-keep"
+        );
+        // The mod folder is the destination, so the three other databases are
+        // the ones counted as replaced.
+        assert_eq!(status.replaced, 3);
     }
 
     #[test]
@@ -716,7 +1213,7 @@ mod tests {
             &paths,
             &cancel,
             &logger(dir.path()),
-            &mut |_, _| {},
+            &mut |_| {},
         )
         .unwrap();
         assert_eq!(first.status, "downloaded");
@@ -730,11 +1227,14 @@ mod tests {
             &paths,
             &cancel,
             &logger(dir.path()),
-            &mut |_, _| {},
+            &mut |_| {},
         )
         .unwrap();
         assert_eq!(second.status, "current");
-        assert_eq!(fs::read(target.join("DistantHorizons.sqlite")).unwrap(), b"damaged");
+        assert_eq!(
+            fs::read(target.join("DistantHorizons.sqlite")).unwrap(),
+            b"damaged"
+        );
 
         let forced = sync(
             &downloader,
@@ -743,11 +1243,14 @@ mod tests {
             &paths,
             &cancel,
             &logger(dir.path()),
-            &mut |_, _| {},
+            &mut |_| {},
         )
         .unwrap();
         assert_eq!(forced.status, "downloaded");
-        assert_eq!(fs::read(target.join("DistantHorizons.sqlite")).unwrap(), b"fresh-lod");
+        assert_eq!(
+            fs::read(target.join("DistantHorizons.sqlite")).unwrap(),
+            b"fresh-lod"
+        );
     }
 
     #[test]
@@ -774,7 +1277,7 @@ mod tests {
             &paths,
             &cancel,
             &logger(dir.path()),
-            &mut |_, _| {},
+            &mut |_| {},
         )
         .unwrap();
         assert_eq!(status.status, "downloaded");
@@ -793,7 +1296,7 @@ mod tests {
         fs::write(&archive_path, bytes).unwrap();
         let staging = dir.path().join("staging");
         fs::create_dir_all(&staging).unwrap();
-        let error = extract(&archive_path, &staging).unwrap_err();
+        let error = extract(&archive_path, &staging, &mut |_, _| {}).unwrap_err();
         assert_eq!(error.code(), "distant_horizons_archive_unsafe");
         assert!(!dir.path().join("escape.sqlite").exists());
     }
@@ -831,7 +1334,9 @@ mod tests {
         let mut sidecar = data.clone();
         sidecar.sha256 = String::new();
         sidecar.size = 0;
-        let sidecar = sidecar.validated().expect("a sidecar digest and size may be omitted");
+        let sidecar = sidecar
+            .validated()
+            .expect("a sidecar digest and size may be omitted");
         assert!(sidecar.sha256.is_empty());
         let mut split = data.clone();
         split.parts = 2;
@@ -874,7 +1379,7 @@ mod tests {
             &paths,
             &cancel,
             &logger(dir.path()),
-            &mut |_, _| {},
+            &mut |_| {},
         )
         .unwrap();
         assert_eq!(status.status, "downloaded");

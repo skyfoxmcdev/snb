@@ -37,7 +37,7 @@ The launcher pings the endpoint to display online/offline/unknown and writes the
 
 ### distantHorizons
 
-Publishes the server's pre-generated Distant Horizons LOD database so a player sees the whole map as soon as they join. The archive is downloaded and copied into the client's `Distant_Horizons_server_data/<folder>/` cache, which is where the mod reads multiplayer LOD data.
+Publishes the server's pre-generated Distant Horizons LOD database so a player sees the whole map as soon as they join. The archive is downloaded and copied into the client's `Distant_Horizons_server_data/<folder>/` cache, which is where the mod reads multiplayer LOD data. The Distant Horizons mod URL-encodes the server name to name that folder (`Sky & Beyond` becomes `Sky+%26+Beyond`); the launcher applies the same encoding to `folder`.
 
 ```json
 "distantHorizons": {
@@ -56,12 +56,12 @@ Publishes the server's pre-generated Distant Horizons LOD database so a player s
 | `sha256` | 64 hex characters. Empty means the launcher reads `<url>.sha256` (first token of a one-line file) next to the archive. |
 | `size` | Size in bytes of the complete archive; `0` means it is read from the download. |
 | `parts` | Optional. `2` or more means the archive is split into `<url>.part001`, `<url>.part002`, ... and joined before verification. `0` or `1` means `url` is the complete archive. GitHub rejects files over 100 MiB, so the 147 MB LOD archive is published in two parts. |
-| `folder` | Folder under `Distant_Horizons_server_data`. Empty defaults to `displayName`, which is also the multiplayer entry name. |
+| `folder` | Server name under `Distant_Horizons_server_data` (`Sky & Beyond`). The launcher URL-encodes it like the mod does, so it is stored under `Sky+%26+Beyond`. Empty defaults to `displayName`, which is also the multiplayer entry name. |
 | `version` | Opaque revision marker; change it to force a re-download. |
 
-The launcher extracts the archive with path-traversal protection into a staging directory, then copies each file into `Distant_Horizons_server_data/<folder>/`. For the Sky & Beyond map the archive root contains `lq8scdii8ckmq@minecraft@@overworld/DistantHorizons.sqlite`, so the final file is `Distant_Horizons_server_data/Sky & Beyond/lq8scdii8ckmq@minecraft@@overworld/DistantHorizons.sqlite`. An existing `DistantHorizons.sqlite` is replaced in place, its stale `-wal`/`-shm` sidecars are removed, and unrelated files or other dimensions are kept. Downloads are size/checksum-verified; when `parts` is set, the assembled archive is verified before extraction. An absent archive, invalid digest or offline network produces a warning (install step and log) and never blocks the launcher or the game.
+The launcher extracts the archive with path-traversal protection into a staging directory, then copies each file into `Distant_Horizons_server_data/<encoded folder>/`. For the Sky & Beyond map the archive root contains `lq8scdii8ckmq@minecraft@@overworld/DistantHorizons.sqlite`, so the final file is `Distant_Horizons_server_data/Sky+%26+Beyond/lq8scdii8ckmq@minecraft@@overworld/DistantHorizons.sqlite`. Every other `DistantHorizons.sqlite` found in a child folder of `Distant_Horizons_server_data` (another server folder name, an older launcher path, another dimension) is replaced with the published database too; stale `-wal`/`-shm` sidecars are removed and unrelated files are kept. Downloads are size/checksum-verified; when `parts` is set, the assembled archive is verified before extraction. An absent archive, invalid digest or offline network produces a warning (install step and log) and never blocks the launcher or the game.
 
-Players can force a new download from **Settings → About → Distant Horizons data → Force download**. The button ignores the local revision marker and replaces the local database with the published one. It is disabled while Minecraft is running.
+Players can force a new download from **Settings → About → Distant Horizons data → Force download**. The button ignores the local revision marker and replaces the local databases with the published one. It is disabled while Minecraft is running. A progress bar shows the download and installation phases during the installation step, at startup and in the Settings window.
 
 ### Contract for the owner's server-side service
 

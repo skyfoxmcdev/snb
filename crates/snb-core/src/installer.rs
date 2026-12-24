@@ -402,15 +402,15 @@ pub fn install(
     let dh_warning = match distant_horizons_data {
         Some(config) => match Downloader::new() {
             Ok(downloader) => {
-                let mut dh_progress = |current: u64, total: u64| {
+                let mut dh_progress = |event: distant_horizons::SyncProgress| {
                     update_progress(
                         &mut report,
                         "distant_horizons",
-                        current,
-                        total,
+                        event.current,
+                        event.total,
                         0,
                         0,
-                        "bytes",
+                        event.stage,
                         on_update,
                     );
                 };

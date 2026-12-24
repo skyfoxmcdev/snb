@@ -296,6 +296,11 @@ p { margin: 0; }
 }
 .install-step { margin: 8px 0 0; font-size: 11px; color: var(--ink-3); }
 .install-progress--compact { margin-top: 0; }
+.dh-progress { margin-top: 10px; max-width: 340px; }
+.dh-progress .install-head { color: var(--ink-3); }
+.dh-progress .install-percent { color: var(--ink-2); }
+.dh-progress .install-track { background: var(--hair); }
+.dh-progress .install-track i { background: var(--ink); }
 .inline-error { margin: 10px 0 0; font-size: 12px; line-height: 1.55; color: var(--bad); word-break: break-word; }
 
 /* ---------- news sheet ---------- */
