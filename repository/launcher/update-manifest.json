@@ -6,7 +6,7 @@
   "releasedAt": "2026-12-24T18:42:39.321Z",
   "notes": {
     "en": "Extra JVM arguments now always include -Xss8M: it is the default, it is restored when missing from saved settings, and it is added at launch even if the field is empty.",
-    "fr": "Les arguments JVM supplementaires incluent maintenant toujours -Xss8M : c'est la valeur par defaut, il est remis s'il manque dans les reglages enregistres, et il est ajoute au lancement meme si le champ est vide."
+    "fr": "Les arguments JVM supplémentaires incluent maintenant toujours -Xss8M : c'est la valeur par défaut, il est remis s'il manque dans les réglages enregistrés, et il est ajouté au lancement même si le champ est vide."
   },
   "platforms": {
     "windows-x86_64": {
